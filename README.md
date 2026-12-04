@@ -1,8 +1,20 @@
 # Blend
 
-Blend builds stereo playback presets for EasyEffects on Linux. **Tight Kick** aligns the low end with the kick attack. **Galaxy S26+ Vocals** shapes the center of the stereo mix, where lead vocals usually sit. The Universal, AirPods, and speaker variants share the vocal tuning. The laptop variant rolls off deep bass and puts more weight in the range small speakers can reproduce.
+Blend builds stereo playback presets for EasyEffects on Linux. Start with **Tight Kick + Galaxy S26+ Vocals** if you like deep bass and want to follow the singer through a busy chorus. Try **Fidelity Surround** on headphones if you're more interested in how a stereo recording fills the space around you. [Quick start](#quick-start-on-arch-linux-or-cachyos) · [Preset commands](#choosing-a-preset)
 
-Blend runs when you generate a preset. EasyEffects then plays audio through its convolver, multiband compressor, and limiter. CUDA is optional during generation. Playback works with the GPU asleep.
+### Tight Kick bass
+
+Listen to a kick over a sustained synth bass. Ideally you can feel the weight of the bass note and still pick out the front edge of each drum hit. Blend adjusts the filter's timing so the low thump and the higher-frequency attack arrive closer together. A compressor working below 65 Hz reins in the biggest sub-bass peaks. The Universal preset carries the AirPods reference's deep bass contour. The laptop preset puts the punch around 125–150 Hz, where small speakers have a better chance of reproducing it.
+
+### Galaxy S26+ Vocals
+
+On a track with a centered lead vocal and wide guitars, listen for how easily you can follow the words when the guitars come in. Inspired by the Galaxy S26+ speaker response, Blend gives the center a gentle lift around 1.25 and 2.3 kHz and eases back around 4.2 kHz. That brings out vocal presence while keeping the upper mids smooth. The adjustment follows whatever the left and right channels have in common, so a centered snare gets some of that shaping too. [S26+ speaker measurements](https://www.notebookcheck.net/Will-the-Exynos-2600-save-the-unwanted-flagship-Samsung-Galaxy-S26-review.1272005.0.html#c15994743)
+
+### Spatial audio on headphones
+
+Try **Fidelity Surround** (`--surround`) with a live stereo recording. Blend uses room impulse responses that capture how a speaker reaches each ear, including the direct sound and its reflections. It feeds the difference between left and right into a virtual surround pair. Listen for applause or wide guitar delays wrapping farther around you while a centered singer stays up front. A mono recording sends nothing to that extra pair. [ASH Listening Set](https://github.com/ShanonPearce/ASH-Listening-Set#binaural-room-impulse-responses)
+
+**Tight Kick** leaves the room ambience to the recording. For more directional cues, `--atmos` places virtual speakers to the sides, behind you, and overhead, with room reverb set to zero by default. For a game or player that already renders binaural audio, `--binaural` keeps its left and right ear signals independent. When comparing presets, replay the same passage at a similar perceived volume.
 
 ## Quick start on Arch Linux or CachyOS
 
@@ -58,9 +70,10 @@ Run these from the clone, or substitute `blend-audio` for `python blend.py` afte
 | A measured headphone, such as Sennheiser HD600 | `python blend.py --tight-kick --hp hd600` |
 | A local AutoEQ, Equalizer APO, or REW correction | `python blend.py --tight-kick --eq my-headphones.txt` |
 | Stereo music with virtual room and surround cues | `python blend.py --surround` |
+| Stereo music through a virtual speaker layout with height cues | `python blend.py --atmos` |
 | An existing binaural mix with independent ear channels | `python blend.py --binaural` |
 
-The AirPods command writes **Blend Atmos Binaural Tight Kick Galaxy S26+ Vocals (AirPods Max)**. Running `--tight-kick` alone selects the earlier **Galaxy Mids Voice Focus Plus** variant. The AirPods preset uses the project's saved AirPods Max reference. Galaxy S26+ Vocals is an interpretation of the phone speaker's vocal balance. All spatial modes take stereo PCM input. Any Dolby Atmos object decoding or head tracking happens upstream.
+The AirPods command writes **Blend Atmos Binaural Tight Kick Galaxy S26+ Vocals (AirPods Max)** using the project's saved AirPods Max reference. Running `--tight-kick` alone selects the earlier **Galaxy Mids Voice Focus Plus** variant. All spatial modes take stereo PCM input. Any Dolby Atmos object decoding or head tracking happens upstream.
 
 Run `python blend.py --help` for the full CLI. The Universal, AirPods and speaker Tight Kick presets work offline with the bundled data. Measured headphone and room modes fetch the ASH file index and relevant filters on first use, then cache them under `$XDG_CACHE_HOME/ashbuild` or `~/.cache/ashbuild`.
 
