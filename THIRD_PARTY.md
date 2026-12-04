@@ -1,0 +1,27 @@
+# Audio data and credits
+
+Blend's Python code, tests and project-authored preset settings use GPL-3.0-only. The acoustic data have their own terms. [Software license](LICENSE)
+
+## Bundled audio data
+
+| File | Origin and use | Terms |
+| --- | --- | --- |
+| `data/voicings.json` | Eight tonal response curves prepared for Blend. Sources and processing are described below. | CC BY-NC-SA 4.0 for the distributed measurement adaptations |
+| `kick-fix/irs/Blend Atmos Binaural Sub Bass (AirPods Max).irs` | Blend's four-path, 48 kHz reference filter. It combines the AirPods Max correction and target from the ASH Listening Set with Blend's voicing, EQ and sub-bass tuning. Tight Kick aligns the bass and applies the selected vocal tuning when building a preset. | CC BY-NC-SA 4.0 |
+| `data/elevation.json` | An elevation cue derived from Bill Gardner and Keith Martin's KEMAR measurements. | MIT Media Laboratory's KEMAR data notice |
+
+CC BY-NC-SA 4.0 permits sharing and adaptation for noncommercial purposes with attribution. When sharing adapted material, retain the credits, identify your changes, link the license, and observe its share-alike terms. [License text](LICENSES/CC-BY-NC-SA-4.0.txt) · [Creative Commons license summary](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+
+### Voicing curves
+
+Blend's `atmos`, `sonic`, `dts`, `gsx`, `sbx` and `waves` tables summarize measurements of the corresponding HeSuVi headphone-renderer captures. The `apple` table uses a measurement of Apple's spatial renderer in Logic Pro and the AirPods Max response derived from ASH's headphone correction. Blend compared the frontal stereo response to a reference based on ASH room R01, smoothed it over one-third octave, limited the gain to ±6 dB and faded the ends of the audible range. The distributed tables contain rounded dB values at one-sixth-octave intervals. HeSuVi, Apple and the other product names identify the measurement sources. [HeSuVi](https://sourceforge.net/projects/hesuvi/) · [ASH Listening Set, Shanon Pearce and contributors](https://github.com/ShanonPearce/ASH-Listening-Set)
+
+The `kef` table derives from Amir Majidimehr's Klippel NFS measurement of the KEF LS50 Meta for Audio Science Review, published through Pierre Aubert's Spinorama. Blend smoothed the listening-window curve over one-third octave, normalized its level, and tapered the low and high ends. [Original measurement](https://www.audiosciencereview.com/forum/index.php?threads/kef-ls50-meta-review-speaker.25574/) · [Spinorama measurement](https://www.spinorama.org/speakers/KEF%20LS50%20Meta/ASR/index_asr.html) · [Spinorama data terms](https://www.spinorama.org/docs/05_faq.html)
+
+### Elevation cue
+
+Bill Gardner and Keith Martin, MIT Media Laboratory, measured the KEMAR dummy head in 1994. Blend used the normal-pinna measurements distributed through libmysofa, compared +30° and 0° elevation at ±30° azimuth across both ears, and smoothed the difference over half an octave. The MIT Media Laboratory data notice asks users to cite the authors in research and commercial applications. [Original KEMAR data notice](LICENSES/MIT-KEMAR-data.txt) · [libmysofa's copy](https://github.com/hoene/libmysofa/blob/main/tests/LICENSE.MIT_KEMAR_pinnae)
+
+## Downloaded measurements
+
+Room and measured-headphone modes can fetch room responses, headphone corrections, compatibility filters and a target filter from Shanon Pearce's ASH Listening Set. ASH specifies CC BY-NC-SA 4.0 by default and identifies the sources of its room measurements. When sharing filters derived from these data, consult the terms for the specific measurements you used. The same applies to calibration data you supply yourself. [ASH license](https://github.com/ShanonPearce/ASH-Listening-Set#license) · [Original room measurement credits](https://github.com/ShanonPearce/ASH-Listening-Set/wiki/Room-and-Measurement-Summary)
