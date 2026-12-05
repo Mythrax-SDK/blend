@@ -35,7 +35,7 @@ package() {
     install -Dm644 -t "$appdir" native_eq.py native_spatial.py
     install -d "$pkgdir/usr/bin"
     ln -s ../share/blend-audio/blend.py "$pkgdir/usr/bin/blend-audio"
-    install -Dm644 -t "$appdir/data" data/voicings.json data/elevation.json
+    install -Dm644 -t "$appdir/data" data/voicings.json data/elevation.json data/HpCF_Apple_AirPods_Max__Average.wav
     install -Dm644 -t "$appdir/kick-fix/irs" "kick-fix/irs/$reference.irs"
     install -Dm644 -t "$appdir/kick-fix/output" "kick-fix/output/$reference.json"
     install -Dm644 -t "$pkgdir/usr/share/easyeffects/output/blend-audio" presets/*.json

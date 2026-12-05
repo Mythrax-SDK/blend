@@ -15,7 +15,9 @@
   python3 blend.py --binaural-bass       # Binaural's ear separation with Fidelity's low end
   python3 blend.py --tight-kick          # generate Tight Kick with Galaxy Mids Voice Focus Plus
   python3 blend.py --tight-kick --galaxy-s26-plus  # generate Galaxy S26+ Vocals for Tight Kick
+  python3 blend.py --tight-kick --hp 'AirPods Max 2'  # AirPods EQ, -7 dB input, no dynamics
   python3 blend.py --tight-kick --universal  # Galaxy S26+ Vocals for an uncalibrated stereo output
+  python3 blend.py --tight-kick --universal --binaural  # Atmos Binaural Tight Kick for other headphones
   python3 blend.py --tight-kick --universal --limiter  # opt into a final peak limiter
   python3 blend.py --tight-kick --hp hd600  # adapt to a measured headphone or IEM
   python3 blend.py --tight-kick --speakers laptop  # protect small speakers; use desktop for full-range speakers
@@ -1695,23 +1697,38 @@ def kick_convolve(samples, fir, xp):
 
 
 def portable_kick_base(a, reference, xp):
-    """Use the saved kick magnitude below 150 Hz and device-independent music voicing above 300 Hz."""
+    """Choose or adapt the Tight Kick design reference for the selected output."""
     speaker = a.speakers
     label = {"laptop": "Laptop Speakers", "desktop": "Desktop Speakers"}.get(speaker, "Universal")
+    if a.binaural:
+        # The saved Atmos Binaural response contains the same average AirPods
+        # correction on both ears. Undo it on every path, retaining the shared
+        # listening target and the full-band voicing of the reference.
+        path = DATA / "HpCF_Apple_AirPods_Max__Average.wav"
+        try:
+            sr, hp = read_ir_wav(path, path.name)
+        except (OSError, ValueError) as error:
+            raise SystemExit(f"Cannot read the bundled AirPods reference correction: {error}") from None
+        inverse = minphase(-tame(mag_db(hp[:, 0], sr)), xp=xp)
+        base = finalize(kick_convolve(reference, inverse, xp))
+        if a.eq:
+            base = kick_convolve(base, minphase(eq_file_db(a.eq), xp=xp), xp)
+            label += f", {Path(a.eq).stem}"
+        return base, label, True
     model = a.hp and a.hp.casefold() != "none"
     reference_model = "Apple_AirPods_Max"
     if model:
-        alias = re.sub(r"[\s_-]+", "", a.hp.casefold())
-        if alias in {"airpodsmax", "appleairpodsmax", "airpodsmax2", "appleairpodsmax2"}:
+        if a.hp in ("AirPods Max", "AirPods Max 2"):
             base = reference_model
         else:
             base, path = pick_hp(hp_models(index()), a.hp)
         if base == reference_model:
+            label = "AirPods Max 2" if a.hp == "AirPods Max 2" else "AirPods Max"
             if not a.eq:
-                return reference, "AirPods Max", False
+                return reference, label, False
             custom = minphase(eq_file_db(a.eq), xp=xp)
             return (kick_convolve(reference, custom, xp),
-                    f"AirPods Max, {Path(a.eq).stem}", True)
+                    f"{label}, {Path(a.eq).stem}", True)
         label = pretty(base)
 
     transition = 0.5 - 0.5 * np.cos(np.pi * np.clip(np.log2(np.maximum(F, 1.0) / 150.0), 0, 1))
@@ -1801,6 +1818,7 @@ def build_tight_kick(a, root, push):
 
 def render_tight_kick(a, root, push, xp):
     source = "Blend Atmos Binaural Sub Bass (AirPods Max)"
+    eq_only_default = a.universal or a.hp == "AirPods Max 2"
     assets = Path(__file__).resolve().parent / "kick-fix"
     ir_path = assets / "irs" / f"{source}.irs"
     preset_path = assets / "output" / f"{source}.json"
@@ -1809,7 +1827,7 @@ def render_tight_kick(a, root, push, xp):
         preset = json.loads(preset_path.read_text())["output"]
         gain = float(preset["equalizer#0"]["input-gain"])
         excluded = {"equalizer#0"}
-        if a.universal:
+        if eq_only_default:
             excluded.add("multiband_compressor#1")
         else:
             preset["multiband_compressor#1"]["band0"]["makeup"] = 3.3
@@ -1894,7 +1912,7 @@ def render_tight_kick(a, root, push, xp):
         if kick_lag >= 0.5:
             raise SystemExit(f"{variant.strip()} exceeded the Tight Kick timing limit ({kick_lag:.2f} ms)")
 
-    prefix = "Blend Tight Kick" if portable else "Blend Atmos Binaural Tight Kick"
+    prefix = "Blend Atmos Binaural Tight Kick" if a.binaural or not portable else "Blend Tight Kick"
     label = a.name or label
     if a.no_limiter:
         label += ", No Limiter"
@@ -1923,10 +1941,10 @@ def render_tight_kick(a, root, push, xp):
             raise SystemExit("Tight Kick vocal correction altered the stereo difference signal")
     samples = export_samples(aligned, a.ir_rate, xp)
     compact_eq = None
-    if a.universal and a.galaxy_s26_plus and not a.eq and a.ir_rate == FS:
+    if a.universal and not a.binaural and a.galaxy_s26_plus and not a.eq and a.ir_rate == FS:
         compact_eq = compact_universal_eq(samples)
     filters = [compact_eq] if compact_eq is not None else native_filters(samples, a.ir_rate)
-    without_limiter = a.universal and not a.limiter
+    without_limiter = eq_only_default and not a.limiter
     ceiling = preset["limiter#0"]["threshold"]
     if without_limiter:
         tail = [(key, settings) for key, settings in tail if key != "limiter#0"]
@@ -2017,6 +2035,7 @@ def main():
     ap.add_argument("--no-room", action="store_true", help="Blend Fidelity tonal and headphone EQ with "
                     "independent left/right channels. Room, width, height and ear-fit controls are inactive.")
     ap.add_argument("--binaural", action="store_true", help="preserve an already-rendered headphone signal. "
+                    "With --tight-kick --universal, use the Atmos Binaural Tight Kick reference. "
                     "Optional --eq applies the same user EQ to both ears. Works offline.")
     ap.add_argument("--binaural-bass", action="store_true", help="use the Fidelity bass response with "
                     "direct left/right playback above the 315 Hz crossover. Uses Fidelity's trim.")
@@ -2028,9 +2047,9 @@ def main():
                     help="fit native Tight Kick EQ for this graph rate in Hz (default 48000)")
     limiter_options = ap.add_mutually_exclusive_group()
     limiter_options.add_argument("--limiter", action="store_true",
-                                 help="add a final limiter to Universal Tight Kick (default: limiter off)")
+                                 help="add a final limiter to Universal or AirPods Max 2 Tight Kick (default: off)")
     limiter_options.add_argument("--no-limiter", action="store_true",
-                                 help="use the default Universal tuning under its previous 'No Limiter' preset name")
+                                 help="save the limiter-free Universal or AirPods Max 2 preset with 'No Limiter' in its name")
     tight_kick_mids = ap.add_mutually_exclusive_group()
     tight_kick_mids.add_argument("--clear-mids", action="store_true",
                                  help="generate the Clear Mids variant (requires --tight-kick)")
@@ -2113,9 +2132,12 @@ def main():
             ap.error("--universal requires --tight-kick")
         a.hp = "none"
     if a.tight_kick and not a.speakers:
+        if a.hp:
+            model = re.sub(r"[\s_-]+", "", a.hp.casefold()).removeprefix("apple")
+            a.hp = {"airpodsmax": "AirPods Max", "airpodsmax2": "AirPods Max 2"}.get(model, a.hp)
         a.universal = a.hp.casefold() == "none" if a.hp is not None else bool(a.eq)
-    if (a.limiter or a.no_limiter) and not (a.tight_kick and a.universal):
-        ap.error(f"{'--limiter' if a.limiter else '--no-limiter'} requires Universal Tight Kick (--tight-kick --universal)")
+    if (a.limiter or a.no_limiter) and not (a.tight_kick and (a.universal or a.hp == "AirPods Max 2")):
+        ap.error(f"{'--limiter' if a.limiter else '--no-limiter'} requires Universal or AirPods Max 2 Tight Kick")
     if a.laptop_sharp:
         if a.speakers != "laptop":
             ap.error("--laptop-sharp requires --speakers laptop")
@@ -2133,6 +2155,8 @@ def main():
     if a.original_mids and not a.tight_kick:
         ap.error("--original-mids requires --tight-kick")
     if a.tight_kick:
+        if a.binaural and not a.universal:
+            ap.error("--binaural with --tight-kick requires an uncalibrated target (--universal or --hp none)")
         if a.hp is not None and a.speakers:
             ap.error("choose one Tight Kick target using --hp, --universal or --speakers")
         if a.hp is not None and not a.hp.strip():
@@ -2141,7 +2165,7 @@ def main():
             a.galaxy_s26_plus = True
         supported = {"tight_kick", "clear_mids", "samsung_mids", "galaxy_s26_plus", "original_mids",
                      "out", "ee_dir", "name", "level", "louder", "hp", "eq", "speakers", "universal", "compute", "ir_rate",
-                     "limiter", "no_limiter"}
+                     "limiter", "no_limiter", "binaural"}
         for key, value in vars(a).items():
             if key not in supported and value != ap.get_default(key):
                 ap.error(f"--{key.replace('_', '-')} does not apply to the saved Tight Kick tuning")

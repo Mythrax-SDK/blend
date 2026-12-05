@@ -49,11 +49,14 @@ class TightKickTests(unittest.TestCase):
 
     def generate(self, directory, *args):
         root = self.root / directory
+        existing = {p: p.read_bytes() for p in (root / "output").glob("*.json")}
         argv = [blend.__file__, *args, "--out", str(root)]
         with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
             blend.main()
-        path, = (root / "output").glob("*.json")
-        self.assertEqual([p for p in root.rglob("*") if p.is_file()], [path])
+        path, = set((root / "output").glob("*.json")) - existing.keys()
+        self.assertEqual({p for p in root.rglob("*") if p.is_file()}, {path, *existing})
+        for previous, contents in existing.items():
+            self.assertEqual(previous.read_bytes(), contents)
         self.assertFalse((root / "irs").exists())
         cfg = json.loads(path.read_text())["output"]
         self.assertEqual(set(cfg), {"plugins_order", "blocklist", *cfg["plugins_order"]})
@@ -65,6 +68,20 @@ class TightKickTests(unittest.TestCase):
 
     def tight_kick(self, directory, *args):
         return self.generate(directory, "--tight-kick", "--compute", "cpu", *args)
+
+    def assert_prebuilt_matches(self, name, generated):
+        prebuilt = Path(blend.__file__).parent / "presets" / f"{name}.json"
+        saved = json.loads(prebuilt.read_text())["output"]
+        self.assertEqual(saved["plugins_order"], generated["plugins_order"])
+        self.assertEqual(saved["level_meter#0"], generated["level_meter#0"])
+        saved_eq, eq = saved["midside_equalizer#0"], generated["midside_equalizer#0"]
+        self.assertEqual(saved_eq["input-gain"], eq["input-gain"])
+        self.assertEqual(saved_eq["output-gain"], eq["output-gain"])
+        frequencies = np.geomspace(20, 20000, 1000)
+        for channel in ("mid", "side"):
+            stored = eq_response(saved_eq, channel, frequencies, 48000)
+            actual = eq_response(eq, channel, frequencies, 48000)
+            np.testing.assert_allclose(20 * np.log10(abs(stored / actual)), 0, atol=0.2)
 
     def test_universal_tone_and_requested_gain_at_design_rates(self):
         # Samples from the original Universal Tight Kick S26+ FIR, in dB before its input trim.
@@ -186,11 +203,66 @@ class TightKickTests(unittest.TestCase):
         self.assertLess(target_response["laptop"][0], 0.15 * universal_bass[0])
         self.assertGreater(target_response["laptop"][1], 1)
 
-    def test_limiter_flags_require_universal_and_are_exclusive(self):
+    def test_airpods_max_2_uses_airpods_calibration_with_its_own_chain(self):
+        first_name, first = self.tight_kick("first-gen", "--hp", "AirPods Max")
+        name, second = self.tight_kick("second-gen", "--hp", "AirPods Max 2")
+        self.assertNotEqual(name, first_name)
+        self.assertTrue(name.endswith("Galaxy S26+ Vocals (AirPods Max 2)"), name)
+        self.assertIn("multiband_compressor#1", first["plugins_order"])
+        self.assertIn("limiter#0", first["plugins_order"])
+        self.assertEqual(second["plugins_order"], ["midside_equalizer#0", "level_meter#0"])
+        eq = second["midside_equalizer#0"]
+        self.assertEqual(eq["input-gain"], -7.0)
+        self.assertEqual(eq, {**first["midside_equalizer#0"], "input-gain": -7.0})
+        self.assert_prebuilt_matches(name, second)
+
+        alias, trimmed = self.tight_kick("alias", "--hp", "Apple_AirPods_Max_2", "--no-limiter", "--level", "-2")
+        self.assertEqual(alias, name.replace("(AirPods Max 2)", "(AirPods Max 2, No Limiter)"))
+        expected = deepcopy(second)
+        expected["midside_equalizer#0"]["input-gain"] -= 2
+        self.assertEqual(trimmed, expected)
+        limited_name, limited = self.tight_kick("limited-max2", "--hp", "AirPods Max 2", "--limiter")
+        self.assertEqual(limited_name, name.replace("(AirPods Max 2)", "(AirPods Max 2, Limiter)"))
+        self.assertEqual(limited["plugins_order"], ["midside_equalizer#0", "limiter#0", "level_meter#0"])
+        self.assertFalse(limited["limiter#0"]["bypass"])
+        limited_eq = limited["midside_equalizer#0"]
+        self.assertLess(limited_eq["input-gain"], eq["input-gain"])
+        self.assertEqual(limited_eq, {**eq, "input-gain": limited_eq["input-gain"]})
+
+    def test_universal_binaural_variant(self):
+        with patch.object(blend, "index", side_effect=AssertionError("unexpected ASH index lookup")), \
+             patch.object(blend, "fetch", side_effect=AssertionError("unexpected ASH filter fetch")):
+            _, regular = self.tight_kick("shared", "--universal")
+            _, airpods = self.tight_kick("shared", "--hp", "AirPods Max 2")
+            name, binaural = self.tight_kick("shared", "--universal", "--binaural")
+            alias, trimmed = self.tight_kick("alias", "--hp", "none", "--binaural", "--level", "-2")
+        self.assertEqual(name, "Blend Atmos Binaural Tight Kick Galaxy S26+ Vocals (Universal)")
+        self.assertEqual(alias, name)
+        self.assertEqual(binaural["plugins_order"], ["midside_equalizer#0", "level_meter#0"])
+        eq = binaural["midside_equalizer#0"]
+        self.assertEqual(eq["input-gain"], -7.0)
+        expected = deepcopy(binaural)
+        expected["midside_equalizer#0"]["input-gain"] -= 2
+        self.assertEqual(trimmed, expected)
+        self.assert_prebuilt_matches(name, binaural)
+
+        hz = np.array([500., 3000., 12000.])
+        for channel in ("mid", "side"):
+            response = eq_response(eq, channel, hz, 48000)
+            regular_response = eq_response(regular["midside_equalizer#0"], channel, hz, 48000)
+            self.assertGreater(np.ptp(20 * np.log10(abs(response / regular_response))), 1.0)
+            # Removing the saved AirPods correction produces these changes relative
+            # to 500 Hz, measured from the bundled average calibration.
+            max_response = eq_response(airpods["midside_equalizer#0"], channel, hz, 48000)
+            delta_db = 20 * np.log10(abs(response / max_response))
+            np.testing.assert_allclose(delta_db - delta_db[0], [0, -1.78, 5.22], atol=1.0)
+
+    def test_limiter_flags_reject_unsupported_targets_and_conflicts(self):
         other = (["--binaural"], ["--tight-kick"], ["--tight-kick", "--hp", "AirPods Max"],
                  ["--tight-kick", "--speakers", "laptop"])
         invalid = [opts + [flag] for opts in other for flag in ("--limiter", "--no-limiter")]
-        invalid.append(["--tight-kick", "--universal", "--limiter", "--no-limiter"])
+        for target in (["--universal"], ["--hp", "AirPods Max 2"]):
+            invalid.append(["--tight-kick", *target, "--limiter", "--no-limiter"])
         for args in invalid:
             with self.subTest(args=args), redirect_stderr(io.StringIO()) as stderr:
                 with self.assertRaises(SystemExit):
