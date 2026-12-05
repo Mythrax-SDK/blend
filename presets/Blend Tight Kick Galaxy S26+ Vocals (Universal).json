@@ -12,7 +12,7 @@
             "num-bands": 12,
             "split-channels": true,
             "balance": 0.0,
-            "input-gain": -21.2,
+            "input-gain": -7.0,
             "output-gain": 0.0,
             "pitch-mid": 0.0,
             "mid": {

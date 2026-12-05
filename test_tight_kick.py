@@ -66,21 +66,23 @@ class TightKickTests(unittest.TestCase):
     def tight_kick(self, directory, *args):
         return self.generate(directory, "--tight-kick", "--compute", "cpu", *args)
 
-    def test_universal_tone_and_transient_headroom_at_playback_rates(self):
+    def test_universal_tone_and_requested_gain_at_design_rates(self):
         # Samples from the original Universal Tight Kick S26+ FIR, in dB before its input trim.
         hz = np.array([20, 32, 55, 80, 125, 160, 230, 300, 500, 1000, 1250, 2330, 4200,
                        5150, 6250, 9000, 13250, 16000, 18000, 20000])
         target_side = [7.61, 12.66, 14.56, 12.64, 5.81, 1.11, -2.59, -1.89, -0.19, 2.80,
                        2.42, 3.28, 2.84, 2.20, 3.45, 4.24, 2.33, 3.47, 3.80, 3.83]
         target_mid_lift = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1.12, 1.63, 1.21, -0.43, -0.36, 0, 0, 0, 0, 0, 0]
-        for rate in (44100, 48000, 96000):
+        for rate in blend.GRAPH_RATES:
             with self.subTest(rate=rate):
                 name, cfg = self.tight_kick(str(rate), "--universal", "--ir-rate", str(rate))
                 if rate != 48000:
                     self.assertIn(f"{rate} Hz", name)
                 self.assertEqual(cfg["plugins_order"], ["midside_equalizer#0", "level_meter#0"])
                 eq = cfg["midside_equalizer#0"]
+                self.assertEqual(eq["input-gain"], -7.0)
                 if rate == 48000:
+                    self.assertEqual(eq["output-gain"], 0)
                     prebuilt = Path(blend.__file__).parent / "presets" / f"{name}.json"
                     self.assertEqual(cfg, json.loads(prebuilt.read_text())["output"])
                     self.assertEqual(eq["num-bands"], 12)
@@ -96,6 +98,16 @@ class TightKickTests(unittest.TestCase):
                 side = eq_response(eq, "side", hz, rate)
                 np.testing.assert_allclose(20 * np.log10(abs(side)), target_side, atol=1.0)
                 np.testing.assert_allclose(20 * np.log10(abs(mid / side)), target_mid_lift, atol=0.45)
+
+    def test_calibrated_universal_transient_headroom(self):
+        calibration = self.root / "neutral.txt"
+        calibration.write_text("Filter 1: ON PK Fc 950 Hz Gain 0 dB Q 1.3\n")
+        for rate in (44100, 48000, 96000):
+            with self.subTest(rate=rate):
+                _, cfg = self.tight_kick(f"calibrated-{rate}", "--universal", "--eq", str(calibration),
+                                         "--ir-rate", str(rate))
+                self.assertNotIn("limiter#0", cfg)
+                eq = cfg["midside_equalizer#0"]
                 # Recover a full second of native IIR response. Each input may take either
                 # polarity on every sample, so sum the absolute taps for each path to one ear.
                 for playback_rate in ((rate, 192000) if rate == 48000 else (rate,)):
@@ -136,7 +148,7 @@ class TightKickTests(unittest.TestCase):
         self.assertEqual(limited["plugins_order"], ["midside_equalizer#0", "limiter#0", "level_meter#0"])
         self.assertEqual(default["level_meter#0"], limited["level_meter#0"])
         limited_eq = limited["midside_equalizer#0"]
-        self.assertGreater(limited_eq["input-gain"], eq["input-gain"])
+        self.assertLess(limited_eq["input-gain"], eq["input-gain"])
         self.assertEqual(limited_eq["mid"], eq["mid"])
         self.assertEqual(limited_eq["side"], eq["side"])
         frequencies = np.fft.rfftfreq(48000, 1 / 48000)
@@ -158,6 +170,8 @@ class TightKickTests(unittest.TestCase):
             actual = eq_response(custom["midside_equalizer#0"], channel, hz, 48000)
             difference = 20 * np.log10(abs(actual / ref))
             self.assertAlmostEqual(difference[1] - difference[0], 5, delta=1.25)
+        _, other_mids = self.tight_kick("other-mids", "--universal", "--samsung-mids")
+        self.assertLess(other_mids["midside_equalizer#0"]["input-gain"], -7.0)
         target_response = {}
         bass_hz = np.array([55., 125.])
         for target, flags in (("airpods", ["--galaxy-s26-plus"]), ("laptop", ["--speakers", "laptop"])):

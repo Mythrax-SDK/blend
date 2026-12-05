@@ -40,7 +40,7 @@ easyeffects -l 'Blend Tight Kick Galaxy S26+ Vocals (Universal)'
 easyeffects -a output
 ```
 
-To update an older Universal preset, rerun the generator and reload the preset. The standard version now reserves headroom for transient peaks and plays without a final limiter. If playback clicks or goes silent, try the vocal EQ preset above with the same track. If the issue persists with EasyEffects bypassed, check the output device and its PipeWire stream.
+To update an older Universal preset, rerun the generator and reload the preset. If playback clicks or goes silent, try the vocal EQ preset above with the same track. If the issue persists with EasyEffects bypassed, check the output device and its PipeWire stream.
 
 Choose your physical headphones or speakers as the system output. Play a song and check that the app appears in the EasyEffects output player list. `wpctl status` shows the devices and streams. To reuse a preset on reconnect, associate it with the device and port in EasyEffects' preset autoload settings. Enable EasyEffects at login if you want it processing from the start of each session.
 
@@ -82,7 +82,7 @@ Run these from the clone, or substitute `blend-audio` for `python blend.py` afte
 
 The AirPods command writes **Blend Atmos Binaural Tight Kick Galaxy S26+ Vocals (AirPods Max)** using the project's saved AirPods Max reference. Running `--tight-kick` alone selects the earlier **Galaxy Mids Voice Focus Plus** variant. All spatial modes take stereo PCM input. Any Dolby Atmos object decoding or head tracking happens upstream.
 
-Universal Tight Kick uses only EQ and a level meter by default. Its fixed input trim leaves room for bass and drum peaks, so the preset can sound quieter than bypass. The generator checks the fitted EQ at graph rates from 44.1 to 192 kHz and sets its input trim from the largest estimated peak, including peaks between samples using fourfold oversampling. A positive `--level` spends some of that headroom. Use `--limiter` to generate a separate preset with a final limiter, or `--no-limiter` to regenerate the earlier **(Universal, No Limiter)** preset by name.
+Universal Tight Kick uses only EQ and a level meter by default. The standard Galaxy S26+ Vocals version has a −7.0 dB EQ input and 0 dB output. Its bass boost can take loud signals above full scale. For the previous −21.2 dB input on the stock 48 kHz preset, add `--level -14.2`. Use `--limiter` to generate a separate preset with a final limiter, or `--no-limiter` to regenerate the earlier **(Universal, No Limiter)** preset by name.
 
 Run `python blend.py --help` for the full CLI. The Universal, AirPods and speaker Tight Kick presets work offline with the bundled data. Measured headphone and room modes fetch the ASH file index and relevant filters on first use, then cache them under `$XDG_CACHE_HOME/ashbuild` or `~/.cache/ashbuild`.
 

@@ -34,8 +34,8 @@
 Blend analyzes ASH measurements during generation and writes standalone JSON.
 Playback uses native EQ, crossfeed and room effects. Measured ear timing,
 diffuse reflections and height cues are approximated by those controls.
-Its fixed gain leaves headroom for the filter. A stereo-linked oversampling
-limiter catches exceptional peaks. Loud, balanced, and clean keep the original
+Fidelity reserves headroom and uses a stereo-linked oversampling limiter for
+exceptional peaks. Loud, balanced, and clean keep the original
 compressors, de-esser and bass management appropriate to each mode. Game and
 voice default to their original dynamics when explicitly selected.
 
@@ -1930,10 +1930,12 @@ def render_tight_kick(a, root, push, xp):
     ceiling = preset["limiter#0"]["threshold"]
     if without_limiter:
         tail = [(key, settings) for key, settings in tail if key != "limiter#0"]
-        # The JSON may be loaded at a different graph rate. Reserve at least
-        # 1 dB beyond the estimated full-scale intersample peak for the playback EQ.
         ceiling = min(ceiling, -1.0)
-    gain = min(gain, peak_trim(filters, ceiling, transients=without_limiter)) + push
+    if without_limiter and a.galaxy_s26_plus and not a.eq:
+        gain = -7.0
+    else:
+        gain = min(gain, peak_trim(filters, ceiling, transients=without_limiter))
+    gain += push
     set_eq_gain(filters, gain)
     write_preset(root, name, filters + tail)
     print(f"'{name}': native playback EQ, input {gain:+.1f} dB; reference designed with "
@@ -2026,7 +2028,7 @@ def main():
                     help="fit native Tight Kick EQ for this graph rate in Hz (default 48000)")
     limiter_options = ap.add_mutually_exclusive_group()
     limiter_options.add_argument("--limiter", action="store_true",
-                                 help="add a final limiter to Universal Tight Kick (default: fixed transient headroom)")
+                                 help="add a final limiter to Universal Tight Kick (default: limiter off)")
     limiter_options.add_argument("--no-limiter", action="store_true",
                                  help="use the default Universal tuning under its previous 'No Limiter' preset name")
     tight_kick_mids = ap.add_mutually_exclusive_group()
