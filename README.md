@@ -121,8 +121,12 @@ python blend.py --tight-kick --galaxy-s26-plus --compute cuda
 
 Tight Kick fits its EQ at 48 kHz by default. Use `--ir-rate 96000` to optimize the native bands for a 96 kHz graph. The preset plays directly at the graph rate without resampling an external impulse.
 
+## Live spectrogram
+
+From the clone, run `python live_spectrogram.py` to view the spectrum at the output, or add `--pre` to see the signal entering EasyEffects. The display shows the louder channel at each frequency. The viewer uses NumPy, Matplotlib with a GUI backend, and the PulseAudio tools `pactl` and `parec`. On PipeWire it uses `pw-dump` to find EasyEffects’ output. Use `--source NAME.monitor` to select a specific output from `pactl list short sources`.
+
 ## Tests and licenses
 
-`python -m unittest -v test_tight_kick` checks the exported bass and vocal response, headroom, limiter selection, dry and measured-room routing, and recovery from an interrupted preset write. Tests generate their presets in temporary directories.
+`python -m unittest discover -v` checks the exported bass and vocal response, headroom, limiter selection, dry and measured-room routing, recovery from an interrupted preset write, and the spectrogram’s stereo analysis and monitor selection. Tests generate their presets in temporary directories.
 
 The Python code and tests use **GNU GPL version 3 only**. The bundled acoustic data have separate terms, including CC BY-NC-SA 4.0 for the voicing curves and Tight Kick reference impulse. See the notices before redistributing filters or using the measurement data commercially. [GPLv3](LICENSE) · [Audio data licenses and attribution](THIRD_PARTY.md)

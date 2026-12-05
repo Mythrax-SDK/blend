@@ -8,6 +8,8 @@
 Needs PipeWire's PulseAudio tools (parec, pactl), NumPy and Matplotlib with a Qt or GTK backend.
 """
 import argparse
+from collections import deque
+import json
 import subprocess
 import threading
 
@@ -16,17 +18,72 @@ import numpy as np
 RATE, NFFT, HOP = 48000, 8192, 1024
 ROWS = 256  # log-spaced frequency rows, 20 Hz to 20 kHz
 
+BAND_EDGES = np.geomspace(20, 20000, ROWS + 1)
+_FREQUENCIES = np.fft.rfftfreq(NFFT, 1 / RATE)
+_BAND_BINS = np.searchsorted(_FREQUENCIES, BAND_EDGES)
+_BAND_BINS[-1] = np.searchsorted(_FREQUENCIES, BAND_EDGES[-1], side="right")
+_EMPTY_BANDS = np.diff(_BAND_BINS) == 0
+_BAND_CENTRES = np.sqrt(BAND_EDGES[:-1] * BAND_EDGES[1:])
+_WINDOW = np.hanning(NFFT)
+_WINDOW *= 2.0 / _WINDOW.sum()  # a bin-centred full-scale sine has unit amplitude
+
+
+def spectrum_power(stereo):
+    """Return peak amplitude squared per band, taking the louder ear at each frequency."""
+    spectra = np.fft.rfft(stereo * _WINDOW[:, None], axis=0)
+    power = np.max(np.abs(spectra) ** 2, axis=1)
+    rows = np.maximum.reduceat(power[:_BAND_BINS[-1]], _BAND_BINS[:-1])
+    # Some narrow bass bands lie between adjacent FFT bins.
+    rows[_EMPTY_BANDS] = np.interp(_BAND_CENTRES[_EMPTY_BANDS], _FREQUENCIES, power)
+    return rows
+
+
+def select_monitor(sinks, default, graph):
+    """Resolve the EasyEffects output meter's link to a Pulse monitor source."""
+    monitors = {s["name"]: s["monitor_source"] for s in sinks
+                if s.get("monitor_source") and s["name"] != "easyeffects_sink"}
+    nodes = {obj["id"]: obj["info"]["props"].get("node.name") for obj in graph
+             if obj["type"] == "PipeWire:Interface:Node"}
+    # Pulse names can differ from PipeWire node names. The reported monitor
+    # source, not a synthesized ".monitor" suffix, is the actual parec device.
+    by_node = {s.get("properties", {}).get("node.name", s["name"]): monitors[s["name"]]
+               for s in sinks if s["name"] in monitors}
+    routed = set()
+    for obj in graph:
+        if obj["type"] != "PipeWire:Interface:Link":
+            continue
+        link = obj["info"]
+        if nodes.get(link["output-node-id"]) != "ee_soe_output_level" or link["state"] in ("error", "unlinked"):
+            continue
+        dest = nodes.get(link["input-node-id"])
+        if dest in by_node:
+            routed.add(by_node[dest])
+    if len(routed) == 1:
+        return routed.pop()
+
+    # Without EasyEffects, the default names the sink to monitor, even if other
+    # sinks are playing. With EasyEffects, their RUNNING state cannot identify
+    # which one receives its output when a link is absent or the graph is unavailable.
+    ee_present = any(s["name"] == "easyeffects_sink" for s in sinks) or "ee_soe_output_level" in nodes.values()
+    if not ee_present and default in monitors:
+        return monitors[default]
+    if len(monitors) == 1:
+        return next(iter(monitors.values()))
+    choices = ", ".join(sorted(routed or monitors.values())) or "see pactl list short sources"
+    raise SystemExit(f"Cannot identify one output monitor. Select one with --source NAME ({choices}).")
+
 
 def default_monitor():
-    sinks = subprocess.run(["pactl", "list", "sinks", "short"], capture_output=True, text=True, check=True)
-    names = [line.split("\t")[1] for line in sinks.stdout.splitlines() if "\t" in line]
-    default = subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True, check=True).stdout.strip()
-    if default == "easyeffects_sink":
-        # EasyEffects is the default: prefer the hardware sink that is actually playing.
-        running = [line.split("\t")[1] for line in sinks.stdout.splitlines()
-                   if line.rstrip().endswith("RUNNING") and "easyeffects" not in line]
-        default = running[0] if running else next((n for n in names if "easyeffects" not in n), default)
-    return default + ".monitor"
+    try:
+        sinks = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "sinks"], text=True))
+        default = subprocess.check_output(["pactl", "get-default-sink"], text=True).strip()
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
+        raise SystemExit(f"Cannot query PulseAudio outputs: {error}. Select a monitor with --source NAME.") from None
+    try:
+        graph = json.loads(subprocess.check_output(["pw-dump"], stderr=subprocess.DEVNULL, text=True))
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):
+        graph = []
+    return select_monitor(sinks, default, graph)
 
 
 def main():
@@ -38,6 +95,10 @@ def main():
     ap.add_argument("--frames", type=int, default=0, help=argparse.SUPPRESS)  # for testing
     ap.add_argument("--save", help=argparse.SUPPRESS)
     a = ap.parse_args()
+    if not np.isfinite(a.seconds) or a.seconds < HOP / RATE:
+        ap.error(f"--seconds must cover at least one analysis hop ({HOP / RATE:.3f} s)")
+    if not np.isfinite(a.floor) or a.floor >= -20:
+        ap.error("--floor must be below -20 dBFS")
 
     import matplotlib
     if a.save:
@@ -46,49 +107,30 @@ def main():
     from matplotlib.animation import FuncAnimation
 
     source = a.source or ("easyeffects_sink.monitor" if a.pre else default_monitor())
-    procs = {}
 
     cols = int(a.seconds * RATE / HOP)
     image = np.full((ROWS, cols), a.floor)
-    window = np.hanning(NFFT)
-    scale = 2.0 / window.sum()
-    freqs = np.fft.rfftfreq(NFFT, 1 / RATE)
-    edges = np.geomspace(20, 20000, ROWS + 1)
-    # Each row takes the loudest FFT bin in its band; narrow bass rows interpolate instead.
-    lo = np.searchsorted(freqs, edges[:-1])
-    hi = np.maximum(np.searchsorted(freqs, edges[1:]), lo + 1)
-    centres = np.sqrt(edges[:-1] * edges[1:])
-    sparse = hi - lo <= 1
 
-    queues = {}  # capture key -> spectrum rows (power) waiting to be drawn
+    pending = deque(maxlen=cols)
     lock = threading.Lock()
-    peak = [0.0]
+    peak = 0.0
+    ended = threading.Event()
 
-    def reader(key, command):
-        rec = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        procs[key] = rec
-        ring = np.zeros(NFFT)
+    def reader(rec):
+        nonlocal peak
+        ring = np.zeros((NFFT, 2))
         chunk = HOP * 8  # bytes per hop: 2 channels x 4 bytes
-        while True:
-            raw = rec.stdout.read(chunk)
-            if len(raw) < chunk:
-                break
-            stereo = np.frombuffer(raw, dtype="<f4").reshape(-1, 2)
-            ring = np.concatenate([ring[HOP:], stereo.mean(axis=1)])
-            mag = np.abs(np.fft.rfft(ring * window)) * scale
-            row = np.maximum.reduceat(mag, lo)[:ROWS]
-            row[sparse] = np.interp(centres[sparse], freqs, mag)
-            with lock:
-                queues.setdefault(key, []).append(row ** 2)
-                peak[0] = max(peak[0], float(np.abs(stereo).max()))
-        with lock:
-            procs.pop(key, None)
-
-    def capture(key, target):
-        command = ["parec", *target, f"--rate={RATE}", "--channels=2", "--format=float32le", "--latency-msec=30"]
-        threading.Thread(target=reader, args=(key, command), daemon=True).start()
-
-    capture("mix", ["-d", source])
+        try:
+            while len(raw := rec.stdout.read(chunk)) == chunk:
+                stereo = np.frombuffer(raw, dtype="<f4").reshape(-1, 2)
+                ring[:-HOP] = ring[HOP:]
+                ring[-HOP:] = stereo
+                row = spectrum_power(ring)
+                with lock:
+                    pending.append(row)
+                    peak = max(peak, float(np.abs(stereo).max()))
+        finally:
+            ended.set()
 
     fig, ax = plt.subplots(figsize=(12, 6))
     fig.canvas.manager.set_window_title("Live spectrogram")
@@ -103,21 +145,20 @@ def main():
     fig.colorbar(mesh, ax=ax, label="Level (dBFS)")
     fig.tight_layout()
     held = [0.0, 0]
+    received_audio = False
 
     def update(_):
-        nonlocal image
+        nonlocal image, peak, received_audio
+        if ended.is_set():
+            plt.close(fig)
+            return mesh, title
         with lock:
-            drained = [rows for rows in queues.values() if rows]
-            queues.clear()
-            level, peak[0] = peak[0], 0.0
+            drained = list(pending)
+            pending.clear()
+            level, peak = peak, 0.0
         if drained:
-            # Sum the apps' power, lining each one up against the newest column.
-            width = min(max(len(rows) for rows in drained), cols)
-            power = np.zeros((ROWS, width))
-            for rows in drained:
-                rows = rows[-width:]
-                power[:, width - len(rows):] += np.stack(rows, axis=1)
-            block = 10 * np.log10(power + 1e-18)
+            received_audio = True
+            block = 10 * np.log10(np.stack(drained, axis=1) + 1e-18)
             image = np.concatenate([image[:, block.shape[1]:], block], axis=1)
             mesh.set_data(image)
         # Hold the peak readout for about two seconds so it can be read.
@@ -129,20 +170,40 @@ def main():
         title.set_color("red" if held[0] >= 1.0 else "black")
         return mesh, title
 
+    command = ["parec", "-d", source, f"--rate={RATE}", "--channels=2", "--format=float32le", "--latency-msec=30"]
+    try:
+        rec = subprocess.Popen(command, stdout=subprocess.PIPE)
+    except OSError as exc:
+        ap.exit(1, f"Could not start audio capture: {exc}\n")
+    thread = threading.Thread(target=reader, args=(rec,), daemon=True)
+    thread.start()
     try:
         if a.save:
             import time
             for _ in range(a.frames or 60):
                 time.sleep(0.05)
                 update(None)
-            fig.savefig(a.save, dpi=100)
+                if ended.is_set():
+                    break
         else:
             anim = FuncAnimation(fig, update, interval=50, cache_frame_data=False)  # noqa: F841
             plt.show()
+        if ended.is_set() or rec.poll() is not None:
+            ap.exit(1, f"Audio capture from '{source}' ended. Check the source with pactl list short sources.\n")
+        if a.save:
+            if not received_audio:
+                ap.exit(1, f"No audio frames received from '{source}'.\n")
+            fig.savefig(a.save, dpi=100)
     finally:
-        for proc in list(procs.values()):
-            if proc is not None:
-                proc.terminate()
+        rec.terminate()
+        try:
+            rec.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            rec.kill()
+            rec.wait()
+        thread.join()
+        rec.stdout.close()
+        plt.close(fig)
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ pkgver() {
 
 check() {
     cd "$srcdir/blend"
-    python -m unittest -v test_tight_kick
+    python -m unittest discover -v
 }
 
 package() {
