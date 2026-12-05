@@ -107,6 +107,11 @@ def main():
     from matplotlib.animation import FuncAnimation
 
     source = a.source or ("easyeffects_sink.monitor" if a.pre else default_monitor())
+    # PipeWire can silently route a recorder with an unknown source to the default input.
+    try:
+        subprocess.run(["pactl", "get-source-mute", source], stdout=subprocess.DEVNULL, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        ap.exit(1, f"Cannot access source '{source}'. Check pactl list short sources.\n")
 
     cols = int(a.seconds * RATE / HOP)
     image = np.full((ROWS, cols), a.floor)
@@ -170,7 +175,8 @@ def main():
         title.set_color("red" if held[0] >= 1.0 else "black")
         return mesh, title
 
-    command = ["parec", "-d", source, f"--rate={RATE}", "--channels=2", "--format=float32le", "--latency-msec=30"]
+    command = ["parec", "-d", source, "--property=node.dont-fallback=true", "--property=node.dont-reconnect=true",
+               f"--rate={RATE}", "--channels=2", "--format=float32le", "--latency-msec=30"]
     try:
         rec = subprocess.Popen(command, stdout=subprocess.PIPE)
     except OSError as exc:

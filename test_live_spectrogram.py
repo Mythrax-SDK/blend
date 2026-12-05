@@ -39,21 +39,26 @@ class SpectrumTests(unittest.TestCase):
         self.assertLess(spectrum_power(np.column_stack((outside, outside))).max(), 1e-12)
 
     @unittest.skipUnless(find_spec("matplotlib"), "headless capture check requires Matplotlib")
-    def test_failed_capture_reports_source_and_does_not_save_an_image(self):
+    def test_failed_source_lookup_or_capture_does_not_save_an_image(self):
         with tempfile.TemporaryDirectory() as directory:
             recorder = Path(directory) / "parec"
-            recorder.write_text("#!/bin/sh\necho 'source unavailable' >&2\nexit 1\n")
+            recorder.write_text("#!/bin/sh\necho 'recorder failed' >&2\nexit 1\n")
             recorder.chmod(0o755)
+            pactl = Path(directory) / "pactl"
             output = Path(directory) / "plot.png"
             command = [sys.executable, str(Path(__file__).with_name("live_spectrogram.py")),
                        "--source", "missing.monitor", "--save", str(output), "--frames", "5"]
             env = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"],
                    "MPLCONFIGDIR": directory}
-            result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=20)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("source unavailable", result.stderr)
-            self.assertIn("missing.monitor", result.stderr)
-            self.assertFalse(output.exists())
+            for lookup_status in (1, 0):
+                with self.subTest(lookup_status=lookup_status):
+                    pactl.write_text(f"#!/bin/sh\nexit {lookup_status}\n")
+                    pactl.chmod(0o755)
+                    result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=20)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual("recorder failed" in result.stderr, lookup_status == 0)
+                    self.assertIn("missing.monitor", result.stderr)
+                    self.assertFalse(output.exists())
 
 if __name__ == "__main__":
     unittest.main()
