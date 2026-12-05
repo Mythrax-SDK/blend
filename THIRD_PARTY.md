@@ -7,7 +7,7 @@ Blend's Python code, tests and project-authored preset settings use GPL-3.0-only
 | File | Origin and use | Terms |
 | --- | --- | --- |
 | `data/voicings.json` | Eight tonal response curves prepared for Blend. Sources and processing are described below. | CC BY-NC-SA 4.0 for the distributed measurement adaptations |
-| `kick-fix/irs/Blend Atmos Binaural Sub Bass (AirPods Max).irs` | Blend's four-path, 48 kHz reference filter. It combines the AirPods Max correction and target from the ASH Listening Set with Blend's voicing, EQ and sub-bass tuning. Tight Kick aligns the bass and applies the selected vocal tuning when building a preset. | CC BY-NC-SA 4.0 |
+| `kick-fix/irs/Blend Atmos Binaural Sub Bass (AirPods Max).irs` | Blend's four-path, 48 kHz reference filter. It combines the AirPods Max correction and target from the ASH Listening Set with Blend's voicing, EQ and sub-bass tuning. Tight Kick uses this file as an offline design reference for the native EQ. The generated JSON contains the playback settings. | CC BY-NC-SA 4.0 |
 | `data/elevation.json` | An elevation cue derived from Bill Gardner and Keith Martin's KEMAR measurements. | MIT Media Laboratory's KEMAR data notice |
 
 CC BY-NC-SA 4.0 permits sharing and adaptation for noncommercial purposes with attribution. When sharing adapted material, retain the credits, identify your changes, link the license, and observe its share-alike terms. [License text](LICENSES/CC-BY-NC-SA-4.0.txt) · [Creative Commons license summary](https://creativecommons.org/licenses/by-nc-sa/4.0/)

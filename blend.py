@@ -8,14 +8,15 @@
   python3 blend.py --no-room             # full Blend tuning with independent left/right playback
   python3 blend.py --surround            # Blend Fidelity Surround, for ordinary stereo on headphones
   python3 blend.py --surround --fit      # also compare the small/large ear fits
-  python3 blend.py --atmos               # Blend Atmos Fidelity: 7.1.4 virtual Dolby Atmos (R32 3D BRIRs)
-  python3 blend.py --atmos --modes movie # cinema-tuned 7.1.4 Atmos with stronger discrete center
+  python3 blend.py --atmos               # native stereo preset derived from the R32 Atmos speaker measurements
+  python3 blend.py --atmos --modes movie # cinema-tuned Atmos voicing with stronger center presence
   python3 blend.py --atmos --binaural    # loud Atmos Blend tuning with 100% binaural ear separation (no crossfeed)
   python3 blend.py --binaural            # headphones: audio already spatialized by the player
   python3 blend.py --binaural-bass       # Binaural's ear separation with Fidelity's low end
   python3 blend.py --tight-kick          # generate Tight Kick with Galaxy Mids Voice Focus Plus
   python3 blend.py --tight-kick --galaxy-s26-plus  # generate Galaxy S26+ Vocals for Tight Kick
   python3 blend.py --tight-kick --universal  # Galaxy S26+ Vocals for an uncalibrated stereo output
+  python3 blend.py --tight-kick --universal --limiter  # opt into a final peak limiter
   python3 blend.py --tight-kick --hp hd600  # adapt to a measured headphone or IEM
   python3 blend.py --tight-kick --speakers laptop  # protect small speakers; use desktop for full-range speakers
   python3 blend.py --tight-kick --eq my-headphones.txt  # use a local calibration
@@ -28,10 +29,11 @@
   python3 blend.py --fit                 # compare two ear-fit variants
   python3 blend.py --speakers laptop     # speaker EQ with a protective bass roll-off
   python3 blend.py --speakers laptop --laptop-sharp  # laptop speaker clarity and tight kick
-  python3 blend.py --out ./presets       # write irs/ and output/ to a staging directory
+  python3 blend.py --out ./presets       # write standalone JSON presets to the staging output/ directory
 
-The default music preset uses ASH's measured room impulse and per-ear headphone
-correction, the selected voicing blend, bass shelves, and centre/side shaping.
+Blend analyzes ASH measurements during generation and writes standalone JSON.
+Playback uses native EQ, crossfeed and room effects. Measured ear timing,
+diffuse reflections and height cues are approximated by those controls.
 Its fixed gain leaves headroom for the filter. A stereo-linked oversampling
 limiter catches exceptional peaks. Loud, balanced, and clean keep the original
 compressors, de-esser and bass management appropriate to each mode. Game and
@@ -52,11 +54,9 @@ Needs Python 3, NumPy and SciPy, plus Git for the initial ASH index download.
 """
 import argparse
 import copy
-import fcntl
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -65,6 +65,8 @@ import urllib.request
 from pathlib import Path
 
 import numpy as np
+from native_eq import S26_VOCAL_BELLS, compact_universal_eq, eq_peak_bound, fit_ear_balance, fit_native_eq
+from native_spatial import spatial_plugins
 from scipy.io import wavfile
 from scipy.ndimage import minimum_filter1d
 from scipy.signal import butter, fftconvolve, firwin, firwin2, hilbert, lfilter, resample_poly, sosfilt, sosfiltfilt
@@ -72,6 +74,7 @@ from scipy.signal import butter, fftconvolve, firwin, firwin2, hilbert, lfilter,
 REPO = "https://github.com/ShanonPearce/ASH-Listening-Set"
 RAW = "https://raw.githubusercontent.com/ShanonPearce/ASH-Listening-Set/main"
 FS = 48000
+GRAPH_RATES = (44100, 48000, 88200, 96000, 176400, 192000)
 N = 1 << 16                                   # FFT size for filter design
 F = np.fft.rfftfreq(N, 1 / FS)
 LOGF = np.log(np.maximum(F, 1.0))
@@ -1479,15 +1482,6 @@ def r01_reference(dev):
 
 
 # ---------------------------------------------------------------- EasyEffects preset pieces
-def p_convolver(kernel, in_gain):
-    if not -36.0 <= in_gain <= 36.0:
-        raise SystemExit(f"'{kernel}' needs {in_gain:+.1f} dB of convolver input gain. "
-                         "Adjust --level or EQ to fit the EasyEffects range of -36 to +36 dB.")
-    return {"autogain": False, "bypass": False, "dry": -100.0, "input-gain": in_gain, "ir-width": 100,
-            "kernel-name": kernel, "output-gain": 0.0, "sofa": {"azimuth": 0.0, "elevation": 0.0, "radius": 1.0},
-            "wet": 0.0}
-
-
 def p_dbe():
     """the dual-band dynamic bass as an EasyEffects multiband compressor (same LSP plugin as your Voice preset's):
     band 0 below 80 Hz, band 1 80-120 Hz, band 2 above 120 Hz untouched"""
@@ -1545,11 +1539,6 @@ def p_autogain(target):
             "maximum-history": 15, "reference": "Geometric Mean (MSI)", "force-silence": False}
 
 
-def p_bass(amount):
-    return {"bypass": False, "input-gain": 0.0, "output-gain": 0.0, "amount": amount, "harmonics": 6.0,
-            "scope": 150.0, "floor": 30.0, "blend": 0.0, "floor-active": True}
-
-
 def dynamics(kind):
     """front-end processors taken from your Voice preset"""
     if kind == "none":
@@ -1576,15 +1565,8 @@ def ee_dir(explicit):
     return flat if flat.is_dir() else Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "easyeffects"
 
 
-def install(root, name, K, plugins, ir_rate=FS, xp=np):
-    """plugins: list of (instance, settings); writes <root>/irs/<name>.irs and <root>/output/<name>.json"""
-    ir_dir, preset_dir = root / "irs", root / "output"
-    ir_dir.mkdir(parents=True, exist_ok=True)
-    preset_dir.mkdir(parents=True, exist_ok=True)
-    ir_path, preset_path = ir_dir / f"{name}.irs", preset_dir / f"{name}.json"
-    out = {"blocklist": [], "plugins_order": [k for k, _ in plugins]}
-    out.update(dict(plugins))
-    payload = json.dumps({"output": out}, indent=4, allow_nan=False)
+def export_samples(K, ir_rate, xp):
+    """Resample the offline design target for a requested playback rate."""
     if ir_rate != FS:
         # A discrete impulse is normalized by its sum. A waveform resampler
         # preserves amplitude, so compensate for the change in sample count.
@@ -1598,43 +1580,52 @@ def install(root, name, K, plugins, ir_rate=FS, xp=np):
             from cupyx.scipy.signal import resample_poly as cuda_resample
             result = cuda_resample(xp.asarray(K), up, down, axis=0, window=xp.asarray(lowpass))
             K = xp.asnumpy(result * (down / up))
-    samples = np.asarray(K, dtype=np.float32)
-    if not np.isfinite(samples).all():
-        raise ValueError(f"nonfinite samples in {name}")
-    # EasyEffects watches these directories. Publish complete files, kernel first,
-    # and serialize replacements from concurrent generators targeting the same root.
-    with (tempfile.TemporaryDirectory(dir=ir_dir, prefix=".blend-") as ir_tmp,
-          tempfile.TemporaryDirectory(dir=preset_dir, prefix=".blend-") as preset_tmp):
-        staged_ir, staged_preset = Path(ir_tmp) / "kernel", Path(preset_tmp) / "preset"
-        wavfile.write(str(staged_ir), ir_rate, samples)
-        staged_preset.write_text(payload)
-        lock = os.open(ir_dir, os.O_RDONLY)
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            previous = Path(ir_tmp) / "previous"
-            if ir_path.is_file():
-                try:
-                    os.link(ir_path, previous)
-                except OSError:
-                    shutil.copyfile(ir_path, previous)
-            staged_ir.replace(ir_path)
-            try:
-                staged_preset.replace(preset_path)
-            except OSError:
-                if previous.exists():
-                    previous.replace(ir_path)
-                else:
-                    ir_path.unlink()
-                raise
-        finally:
-            os.close(lock)
+    return np.asarray(K, dtype=np.float32)
 
 
-def chain(a, dyn, name, gain, extra=(), guarded=True, leveler=True):
+def native_filters(K, rate=FS, *, spatial=False, room=False, surround=0.0):
+    space = spatial_plugins(K, rate, spatial=spatial, room=room, surround=surround)
+    eq = fit_native_eq(K, rate, crossfeed=dict(space).get("crossfeed#0"))
+    filters = [eq, *space]
+    if eq[0] == "midside_equalizer#0":
+        ears = fit_ear_balance(K, rate, mid_side=True)
+        if ears is not None:
+            filters.append(ears)
+    return filters
+
+
+def peak_trim(filters, ceiling, *, transients=False):
+    """Input trim for the fitted playback EQ across supported graph rates."""
+    equalizers = [plugin for plugin in filters if plugin[0].startswith(("equalizer#", "midside_equalizer#"))]
+    bound = max(np.prod([eq_peak_bound(eq, rate, transients=transients) for eq in equalizers])
+                for rate in GRAPH_RATES)
+    return float(np.floor(10 * (ceiling - 20 * np.log10(bound))) / 10)
+
+
+def set_eq_gain(filters, gain):
+    if not np.isfinite(gain) or not -36.0 <= gain <= 36.0:
+        raise SystemExit(f"Required EQ input gain {gain:+.1f} dB is outside the EasyEffects range. "
+                         "Reduce the EQ boost or adjust --level.")
+    filters[0][1]["input-gain"] = float(gain)
+
+
+def write_preset(root, name, plugins):
+    """Publish one self-contained JSON atomically, including when replacing a legacy preset."""
+    directory = root / "output"
+    directory.mkdir(parents=True, exist_ok=True)
+    output = {"blocklist": [], "plugins_order": [key for key, _ in plugins], **dict(plugins)}
+    payload = json.dumps({"output": output}, indent=4, allow_nan=False)
+    with tempfile.TemporaryDirectory(dir=directory, prefix=".blend-") as stage:
+        preset = Path(stage) / "preset"
+        preset.write_text(payload, encoding="utf-8")
+        preset.replace(directory / f"{name}.json")
+
+
+def chain(a, dyn, filters, guarded=True, leveler=True):
     lead = [("autogain#0", p_autogain(-16.0))] if a.leveler else []
     tail = ([("compressor#3", p_leveler())] if leveler else []) + ([("multiband_compressor#1", p_dbe())] if guarded else [])
-    return (lead + dynamics(dyn) + [("loudness#0", p_loudness())] + list(extra) +
-            [("convolver#0", p_convolver(name, gain))] + tail + [("limiter#0", p_limiter()), ("level_meter#0", {"bypass": False})])
+    return (lead + dynamics(dyn) + [("loudness#0", p_loudness())] + filters +
+            tail + [("limiter#0", p_limiter()), ("level_meter#0", {"bypass": False})])
 
 
 def binaural_with_fidelity_bass(K):
@@ -1655,11 +1646,12 @@ def binaural_with_fidelity_bass(K):
     return hybrid
 
 
-def write_fidelity(root, name, K, trim, autogain=False, rear=None, surround=0.0, binaural_bass=False):
+def write_fidelity(root, name, K, trim, autogain=False, rear=None, surround=0.0, binaural_bass=False,
+                   spatial=False, room=False, strength=0.0):
     """Reserve headroom for full-scale tones, including L/R adding in phase at either ear.
 
     This frequency-response bound covers sustained sinusoids. Transients can
-    still exceed it, so keep a linked true-peak limiter after the convolver.
+    still exceed it, so keep a linked true-peak limiter after the native filters.
     """
     nfft = 1 << max(16, (2 * len(K) - 1).bit_length())
     H = np.abs(np.fft.rfft(K, nfft, axis=0))
@@ -1669,12 +1661,14 @@ def write_fidelity(root, name, K, trim, autogain=False, rear=None, surround=0.0,
     # Both presets must apply the same input trim to the original bass.
     ceiling = 10 ** ((LIMIT["threshold"] - gain + trim) / 20)
     K = binaural_with_fidelity_bass(K) if binaural_bass else add_surround(K, rear, surround, ceiling)
+    filters = native_filters(K, spatial=spatial, room=room, surround=strength)
+    gain = min(gain, peak_trim(filters, LIMIT["threshold"] - 1.0) + trim)
+    set_eq_gain(filters, gain)
     plugins = [("autogain#0", p_autogain(-16.0))] if autogain else []
-    plugins += [("convolver#0", p_convolver(name, gain)), ("limiter#0", p_limiter()),
-                ("level_meter#0", {"bypass": False})]
-    install(root, name, K, plugins)
-    print(f"    '{name}': input {gain:+.1f} dB, base filter headroom {headroom:.1f} dB, "
-          f"limiter set to {LIMIT['threshold']:.1f} dBTP")
+    plugins += filters + [("limiter#0", p_limiter()), ("level_meter#0", {"bypass": False})]
+    write_preset(root, name, plugins)
+    print(f"    '{name}': EQ input {gain:+.1f} dB, limiter set to {LIMIT['threshold']:.1f} dBTP")
+
 
 
 def build_binaural(a, root, push):
@@ -1813,9 +1807,13 @@ def render_tight_kick(a, root, push, xp):
     try:
         sr, original = wavfile.read(ir_path)
         preset = json.loads(preset_path.read_text())["output"]
-        gain = float(preset["convolver#0"]["input-gain"]) + push
-        bass = preset["multiband_compressor#1"]["band0"]
-        plugins = [(key, preset[key]) for key in preset["plugins_order"]]
+        gain = float(preset["equalizer#0"]["input-gain"])
+        excluded = {"equalizer#0"}
+        if a.universal:
+            excluded.add("multiband_compressor#1")
+        else:
+            preset["multiband_compressor#1"]["band0"]["makeup"] = 3.3
+        tail = [(key, preset[key]) for key in preset["plugins_order"] if key not in excluded]
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise SystemExit(f"Tight Kick needs the Sub Bass reference in {assets}: {error}") from None
     if (sr != FS or original.ndim != 2 or original.shape[1] != 4
@@ -1882,9 +1880,7 @@ def render_tight_kick(a, root, push, xp):
             if a.galaxy_s26_plus:
                 # Notebookcheck's S26+ speaker test shows broad presence near 1.25 kHz
                 # and 2–2.5 kHz, then a drop at 4–5 kHz. Temper that contour for headphones.
-                voice = (biquad_db("PK", 1250.0, 1.4, 1.4) +
-                         biquad_db("PK", 2330.0, 1.15, 1.3) +
-                         biquad_db("PK", 4200.0, -0.8, 1.15))
+                voice = sum(biquad_db("PK", *bell) for bell in S26_VOCAL_BELLS)
                 voice *= log_window(550.0, 850.0, 4800.0, 6300.0)
             else:
                 voice = biquad_db("PK", 1650.0, 0.85, 0.95) * log_window(650.0, 1050.0, 2050.0, 3200.0)
@@ -1899,13 +1895,18 @@ def render_tight_kick(a, root, push, xp):
             raise SystemExit(f"{variant.strip()} exceeded the Tight Kick timing limit ({kick_lag:.2f} ms)")
 
     prefix = "Blend Tight Kick" if portable else "Blend Atmos Binaural Tight Kick"
-    name = f"{prefix}{variant} ({a.name or label})"
+    label = a.name or label
+    if a.no_limiter:
+        label += ", No Limiter"
+    elif a.limiter:
+        label += ", Limiter"
+    name = f"{prefix}{variant} ({label})"
     if a.ir_rate != FS:
         name += f" [{a.ir_rate} Hz]"
     if portable:
         # Bound the discarded signal per output for arbitrary unit-peak stereo input.
-        tail = np.cumsum(np.abs(aligned[::-1]), axis=0)
-        removable = int(np.searchsorted(np.max(tail[:, :2] + tail[:, 2:], axis=1), 1e-6))
+        tail_sample_bound = np.cumsum(np.abs(aligned[::-1]), axis=0)
+        removable = int(np.searchsorted(np.max(tail_sample_bound[:, :2] + tail_sample_bound[:, 2:], axis=1), 1e-6))
         if removable:
             aligned = aligned[:-removable]
 
@@ -1920,19 +1921,25 @@ def render_tight_kick(a, root, push, xp):
         side = xp.fft.rfft(xp.asarray(side_reference, dtype=xp.float64), size, axis=0)
         if float(xp.max(xp.abs(response[:, :2] - response[:, 2:] - side))) > 1.1e-6:
             raise SystemExit("Tight Kick vocal correction altered the stereo difference signal")
-    if portable:
-        # Keep the reference level unless a stronger correction needs extra headroom.
-        reference_aligned, _ = align_bass(original.astype(float), xp)
-        ref = xp.abs(xp.fft.rfft(xp.asarray(reference_aligned), size, axis=0))
-        ref_peak = float(xp.max(ref[:, :2] + ref[:, 2:]))
-        gain -= max(0.0, round(20 * np.log10(peak / ref_peak), 1))
-    preset["convolver#0"].update(p_convolver(name, gain))
-    bass["makeup"] = 3.3
-    install(root, name, aligned, plugins, ir_rate=a.ir_rate, xp=xp)
-    print(f"Tight Kick filter built with {'CPU FFTs' if xp is np else 'CUDA (FP64) FFTs'}.")
-    print(f"'{name}': input {gain:+.1f} dB, added delay {delay_ms:.0f} ms, "
-          f"bass lag {kick_lag:.2f} ms")
-    print(f"Wrote the preset and impulse response to {root}.")
+    samples = export_samples(aligned, a.ir_rate, xp)
+    compact_eq = None
+    if a.universal and a.galaxy_s26_plus and not a.eq and a.ir_rate == FS:
+        compact_eq = compact_universal_eq(samples)
+    filters = [compact_eq] if compact_eq is not None else native_filters(samples, a.ir_rate)
+    without_limiter = a.universal and not a.limiter
+    ceiling = preset["limiter#0"]["threshold"]
+    if without_limiter:
+        tail = [(key, settings) for key, settings in tail if key != "limiter#0"]
+        # The JSON may be loaded at a different graph rate. Reserve at least
+        # 1 dB beyond the estimated full-scale intersample peak for the playback EQ.
+        ceiling = min(ceiling, -1.0)
+    gain = min(gain, peak_trim(filters, ceiling, transients=without_limiter)) + push
+    set_eq_gain(filters, gain)
+    write_preset(root, name, filters + tail)
+    print(f"'{name}': native playback EQ, input {gain:+.1f} dB; reference designed with "
+          f"{'CPU' if xp is np else 'CUDA'} FFTs.")
+    print(f"Wrote the standalone output preset to {root / 'output'}.")
+
 
 
 def build_no_room(a, modes, root, push, tone, harman, dev, label):
@@ -2015,8 +2022,13 @@ def main():
                     "with --universal, --hp, --eq or --speakers (device variants default to Galaxy S26+ Vocals)")
     ap.add_argument("--compute", choices=("auto", "cuda", "cpu"), default="auto",
                     help="Tight Kick offline computation (auto uses CUDA when available). Playback uses EasyEffects.")
-    ap.add_argument("--ir-rate", type=int, choices=(44100, 48000, 88200, 96000, 176400, 192000), default=FS,
-                    help="export a Tight Kick filter for the PipeWire processing rate, in Hz (default 48000)")
+    ap.add_argument("--ir-rate", type=int, choices=GRAPH_RATES, default=FS,
+                    help="fit native Tight Kick EQ for this graph rate in Hz (default 48000)")
+    limiter_options = ap.add_mutually_exclusive_group()
+    limiter_options.add_argument("--limiter", action="store_true",
+                                 help="add a final limiter to Universal Tight Kick (default: fixed transient headroom)")
+    limiter_options.add_argument("--no-limiter", action="store_true",
+                                 help="use the default Universal tuning under its previous 'No Limiter' preset name")
     tight_kick_mids = ap.add_mutually_exclusive_group()
     tight_kick_mids.add_argument("--clear-mids", action="store_true",
                                  help="generate the Clear Mids variant (requires --tight-kick)")
@@ -2027,11 +2039,11 @@ def main():
     tight_kick_mids.add_argument("--original-mids", action="store_true",
                                  help="generate the original Tight Kick tuning (requires --tight-kick)")
     ap.add_argument("--surround", nargs="?", type=float, const=0.65, metavar="AMOUNT",
-                    help="build Fidelity Surround for stereo music on headphones. Send stereo differences "
-                    "to a measured surround pair above the bass. 0..1 (default strength 0.65).")
+                    help="build Fidelity Surround for headphones. Fit native stereo effects "
+                    "using the front and surround measurements. 0..1 (default strength 0.65).")
     ap.add_argument("--atmos", nargs="?", type=float, const=0.75, metavar="AMOUNT",
-                    help="build a 7.1.4 virtual Dolby Atmos preset with discrete center, decorrelated "
-                    "side/rear surrounds, and overhead height BRIRs (defaults to R32 and Atmos voicing). "
+                    help="fit a native stereo EQ and crossfeed preset from the measured center, "
+                    "surround, and overhead directions (defaults to R32 and Atmos voicing). "
                     "0..1 (default strength 0.75).")
     ap.add_argument("--room", default=None, help="ASH room ID (default R01, or R32 with --atmos)")
     ap.add_argument("--head", default="C1", help="head/measurement variant (C1..C6, see --list-rooms)")
@@ -2047,8 +2059,8 @@ def main():
     ap.add_argument("--width", type=float, default=1.0, help="side level, 0.5..1.5 (default 1)")
     ap.add_argument("--direct-bass", type=float, help="dry-bass crossover in Hz (default 100, 0 = room bass)")
     ap.add_argument("--height", type=float, help="Auro-style height on the side ambience, 0..1 (default 0.35, 0 = off)")
-    ap.add_argument("--no-align", action="store_true", help="skip the KEF-style bass time alignment (saves its ~20 ms "
-                    "of latency; game and voice modes skip it anyway)")
+    ap.add_argument("--no-align", action="store_true", help="skip bass time alignment in the offline reference model "
+                    "(game and voice skip it by default)")
     ap.add_argument("--ear", type=float, default=1.0, help="ear fit, 360 Reality Audio-style: 0.92 small .. 1.08 large "
                     "(default 1 = the measured head)")
     ap.add_argument("--fit", action="store_true", help="also build 'Blend Fit Small Ears' and 'Blend Fit Large Ears' "
@@ -2064,7 +2076,7 @@ def main():
     ap.add_argument("--louder", action="store_true", help="same as --level 1.5")
     ap.add_argument("--name", help="label in the preset name instead of the device")
     ap.add_argument("--ee-dir", help="EasyEffects data dir (auto: Flatpak or native)")
-    ap.add_argument("--out", help="write irs/ and output/ here instead of EasyEffects")
+    ap.add_argument("--out", help="write standalone JSON under output/ here instead of EasyEffects")
     ap.add_argument("--list-rooms", action="store_true")
     ap.add_argument("--find-hp", metavar="WORDS")
     a = ap.parse_args()
@@ -2098,6 +2110,10 @@ def main():
         if not a.tight_kick:
             ap.error("--universal requires --tight-kick")
         a.hp = "none"
+    if a.tight_kick and not a.speakers:
+        a.universal = a.hp.casefold() == "none" if a.hp is not None else bool(a.eq)
+    if (a.limiter or a.no_limiter) and not (a.tight_kick and a.universal):
+        ap.error(f"{'--limiter' if a.limiter else '--no-limiter'} requires Universal Tight Kick (--tight-kick --universal)")
     if a.laptop_sharp:
         if a.speakers != "laptop":
             ap.error("--laptop-sharp requires --speakers laptop")
@@ -2122,7 +2138,8 @@ def main():
         if (a.hp is not None or a.speakers or a.eq) and not (a.clear_mids or a.original_mids or a.samsung_mids):
             a.galaxy_s26_plus = True
         supported = {"tight_kick", "clear_mids", "samsung_mids", "galaxy_s26_plus", "original_mids",
-                     "out", "ee_dir", "name", "level", "louder", "hp", "eq", "speakers", "universal", "compute", "ir_rate"}
+                     "out", "ee_dir", "name", "level", "louder", "hp", "eq", "speakers", "universal", "compute", "ir_rate",
+                     "limiter", "no_limiter"}
         for key, value in vars(a).items():
             if key not in supported and value != ap.get_default(key):
                 ap.error(f"--{key.replace('_', '-')} does not apply to the saved Tight Kick tuning")
@@ -2252,16 +2269,16 @@ def main():
     head_prefix = ["Blend", "Atmos"] if a.atmos is not None else ["Blend"]
     for mode in modes:
         M = MODES[mode]
-        K, lat = build_kernel(a, M, B, tone, harman, dev, atmos=atmos)
-        write_variants(a, root, K, Kref, mode, levels, head_prefix + tags, label, push, lat, response)
+        K, _ = build_kernel(a, M, B, tone, harman, dev, atmos=atmos)
+        write_variants(a, root, K, Kref, mode, levels, head_prefix + tags, label, push, rear=response)
     if a.fit:          # 360 Reality Audio-style personalisation, but with an instant A/B (Sony's app can't)
         M = MODES["music"]
         ref = build_kernel(a, M, B, tone, harman, dev, atmos=atmos)[0]
         for tag, e in (("Fit Small Ears", 0.92), ("Fit Large Ears", 1.08)):
-            K, lat = build_kernel(a, M, fit_ears(B, e), tone, harman, dev, atmos=fit_atmos_layout(atmos_raw, e))
+            K, _ = build_kernel(a, M, fit_ears(B, e), tone, harman, dev, atmos=fit_atmos_layout(atmos_raw, e))
             K = hold_timbre(K, ref)
             response = surround_response(fit_ears(rear, e), dev) if rear is not None else None
-            write_variants(a, root, K, Kref, "music", levels, head_prefix + tags + [tag], label, push, lat, response)
+            write_variants(a, root, K, Kref, "music", levels, head_prefix + tags + [tag], label, push, rear=response)
     print(f"into {root}. pick them in EasyEffects > Presets.")
 
 
@@ -2363,28 +2380,22 @@ def preset_name(head, mode, lvl, label, surround=False, binaural_bass=False, no_
     return " ".join(words) + f" ({label})"
 
 
-def report(name, gain, st, plugins, ref, show_chain=True, latency=0.0):
-    if show_chain:
-        print(f"  chain: {' > '.join(k.split('#')[0] for k, _ in plugins)}"
-              + (f"  (bass time-aligned: +{latency:.0f} ms latency)" if latency else ""))
-    vs = [v["vs_ref"] for v in st.values()]
-    print(f"    '{name}': input {gain:+.1f} dB, modelled score {min(vs):+.1f} to {max(vs):+.1f} dB vs {ref}, "
-          f"80–120 Hz gain reduction {st['stream -14']['kick']:.1f} dB (95th percentile on stream test), "
-          f"max average limiter reduction {max(st[k]['limiter'] for k in HOT):.1f} dB on the two hot test signals")
-
-
 def selected_levels(mode, levels, atmos=False):
     if levels is not None:
         return levels
     return ["loud"] if atmos or mode in ("game", "voice") else ["fidelity"]
 
 
-def write_variants(a, root, K, ref, mode, levels, head, label, push, latency=0.0, rear=None):
+def write_variants(a, root, K, ref, mode, levels, head, label, push, rear=None):
     M = MODES[mode]
     choices = selected_levels(mode, levels, a.atmos is not None)
+    spatial = not (a.speakers or a.binaural or a.binaural_bass) and (M["style"] != "stereo" or rear is not None)
+    room = spatial and a.space > 0 and (M["space"] > 0 or rear is not None)
+    strength = a.atmos or a.surround or 0.0
     if "fidelity" in choices:
         name = preset_name(head, mode, "fidelity", label, a.surround is not None, a.binaural_bass)
-        write_fidelity(root, name, K, push, a.leveler, rear, a.surround or 0.0, a.binaural_bass)
+        write_fidelity(root, name, K, push, a.leveler, rear, a.surround or 0.0, a.binaural_bass,
+                       spatial=spatial, room=room, strength=strength)
     legacy = [v for v in choices if v != "fidelity"]
     if not legacy:
         return
@@ -2400,18 +2411,23 @@ def write_variants(a, root, K, ref, mode, levels, head, label, push, latency=0.0
     else:
         results = level(K, ref, dyn_mode, use_leveler, guarded=use_guarded, offsets=offsets,
                         extra=3.0 if laptop else 0.0)
-    extra = [("bass_enhancer#0", p_bass(-6.0 + 0.5 * a.bass))] if laptop else []
-    for i, (v, (gain, st)) in enumerate(zip(legacy, results)):
+    filters = native_filters(K, spatial=spatial, room=room, surround=strength)
+    # Loudness matching the old room response can drive the limiter continuously.
+    # Preserve the selected level offsets after allowing for the actual native filters.
+    clean_gain = peak_trim(filters, -2.0)
+    for v, (gain, _), offset in zip(legacy, results, offsets):
+        gain = min(gain, clean_gain + offset)
         name = preset_name(head, mode, v, label)
-        plugins = chain(a, dyn_mode, name, gain, extra, guarded=use_guarded, leveler=use_leveler)
+        set_eq_gain(filters, gain)
+        plugins = chain(a, dyn_mode, filters, guarded=use_guarded, leveler=use_leveler)
         if punchy_atmos:
-            # Remove loudness#0 so transients hit convolver -> fast true-peak limiter directly (like HeSuVi Atmos)
+            # Keep the native filters directly in front of the fast peak limiter.
             plugins = [(k, cfg) for k, cfg in plugins if k != "loudness#0"]
             for k, cfg in plugins:
                 if k == "limiter#0":
                     cfg.update({"threshold": -0.5, "lookahead": 2.0, "attack": 1.0, "release": 30.0})
-        install(root, name, K, plugins)
-        report(name, gain, st, plugins, "bypass" if a.speakers else "ASH R01", i == 0, latency)
+        write_preset(root, name, plugins)
+        print(f"    '{name}': native EQ input {gain:+.1f} dB")
 
 
 def build_laptop_sharp(a, root, push):
@@ -2438,14 +2454,15 @@ def build_laptop_sharp(a, root, push):
     mono = minphase(eq, 8192)
     kernel = np.zeros((len(mono), 4))
     kernel[:, 0] = kernel[:, 3] = mono
-    kernel, delay_ms = align_bass(kernel)
+    kernel, _ = align_bass(kernel)
 
     limiter = p_limiter()
     limiter.update({"input-gain": -3.0, "release": 80.0})
-    plugins = [("filter#0", rumble), ("compressor#0", compressor),
-               ("convolver#0", p_convolver(name, push)), ("limiter#0", limiter)]
-    install(root, name, kernel, plugins)
-    print(f"Wrote '{name}' to {root} (bass alignment adds {delay_ms:g} ms).")
+    filters = native_filters(kernel)
+    set_eq_gain(filters, min(0.0, peak_trim(filters, -2.0)) + push)
+    plugins = [("filter#0", rumble), ("compressor#0", compressor), *filters, ("limiter#0", limiter)]
+    write_preset(root, name, plugins)
+    print(f"Wrote '{name}' with native speaker EQ to {root}.")
 
 
 def build_speakers(a, modes, levels, root, push):

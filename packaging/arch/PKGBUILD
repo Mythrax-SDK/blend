@@ -6,7 +6,7 @@ arch=('any')
 url='https://github.com/novesce/blend'
 license=('GPL-3.0-only' 'CC-BY-NC-SA-4.0' 'LicenseRef-MIT-KEMAR')
 depends=('git' 'python' 'python-numpy' 'python-scipy' 'pipewire-audio'
-         'easyeffects' 'lsp-plugins-lv2' 'calf')
+         'easyeffects>=8.2.9' 'lsp-plugins-lv2' 'calf')
 optdepends=(
     'wireplumber: manage devices and streams on a desktop PipeWire session'
     'pipewire-alsa: route ALSA default-device clients through PipeWire'
@@ -32,11 +32,13 @@ package() {
     local reference='Blend Atmos Binaural Sub Bass (AirPods Max)'
 
     install -Dm755 blend.py "$appdir/blend.py"
+    install -Dm644 -t "$appdir" native_eq.py native_spatial.py
     install -d "$pkgdir/usr/bin"
     ln -s ../share/blend-audio/blend.py "$pkgdir/usr/bin/blend-audio"
     install -Dm644 -t "$appdir/data" data/voicings.json data/elevation.json
     install -Dm644 -t "$appdir/kick-fix/irs" "kick-fix/irs/$reference.irs"
     install -Dm644 -t "$appdir/kick-fix/output" "kick-fix/output/$reference.json"
+    install -Dm644 -t "$pkgdir/usr/share/easyeffects/output/blend-audio" presets/*.json
     install -Dm644 -t "$licensedir" LICENSE THIRD_PARTY.md
     install -Dm644 -t "$licensedir/LICENSES" LICENSES/*
     install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md

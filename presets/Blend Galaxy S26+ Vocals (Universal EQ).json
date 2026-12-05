@@ -1,0 +1,28 @@
+{
+    "output": {
+        "blocklist": [],
+        "plugins_order": ["midside_equalizer#0"],
+        "midside_equalizer#0": {
+            "bypass": false,
+            "mode": "IIR",
+            "decramp": "Off",
+            "split-channels": true,
+            "num-bands": 3,
+            "input-gain": -4.0,
+            "output-gain": 0.0,
+            "balance": 0.0,
+            "pitch-mid": 0.0,
+            "pitch-side": 0.0,
+            "mid": {
+                "band0": {"type": "Bell", "mode": "APO (DR)", "slope": "x1", "frequency": 1250.0, "gain": 1.4, "q": 1.4},
+                "band1": {"type": "Bell", "mode": "APO (DR)", "slope": "x1", "frequency": 2330.0, "gain": 1.15, "q": 1.3},
+                "band2": {"type": "Bell", "mode": "APO (DR)", "slope": "x1", "frequency": 4200.0, "gain": -0.8, "q": 1.15}
+            },
+            "side": {
+                "band0": {"type": "Off"},
+                "band1": {"type": "Off"},
+                "band2": {"type": "Off"}
+            }
+        }
+    }
+}

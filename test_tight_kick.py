@@ -1,123 +1,250 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 novesce
-"""Offline regressions for the shared Tight Kick tuning and EasyEffects export."""
+"""Offline playback and publication regressions for native EasyEffects presets."""
 
+from contextlib import redirect_stderr, redirect_stdout
+from copy import deepcopy
+import io
 import json
-import subprocess
+from pathlib import Path
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
-from scipy.io import wavfile
 
 import blend
 
 
-class TightKickTests(unittest.TestCase):
-    def build(self, root, *args, compute="cpu"):
-        argv = [blend.__file__, "--tight-kick", "--compute", compute, "--out", str(root), *args]
-        if compute == "cuda":
-            # Numerical parity alone also passes if synthesis silently runs on the CPU.
-            with (patch.object(sys, "argv", argv),
-                  patch.object(blend, "fftconvolve", side_effect=AssertionError("CPU convolution in CUDA build"))):
-                blend.main()
+def eq_response(config, channel, frequencies, rate):
+    """Independent RBJ/APO transfer from the JSON controls, ahead of the input trim."""
+    h = np.full(len(frequencies), 10 ** (config.get("output-gain", 0.0) / 20), dtype=complex)
+    for band in config[channel].values():
+        kind = band["type"]
+        if kind == "Off":
+            continue
+        if (band["mode"], band["slope"]) != ("APO (DR)", "x1"):
+            raise ValueError(f"unsupported EQ mode {band}")
+        s = 1j * np.tan(np.pi * frequencies / rate) / np.tan(np.pi * band["frequency"] / rate)
+        q, a = band["q"], 10 ** (band["gain"] / 40)
+        if kind == "Bell":
+            h *= (s**2 + a * s / q + 1) / (s**2 + s / (a * q) + 1)
+        elif kind == "Lo-shelf":
+            h *= a * (s**2 + np.sqrt(a) * s / q + a) / (a * s**2 + np.sqrt(a) * s / q + 1)
+        elif kind == "Hi-shelf":
+            h *= a * (a * s**2 + np.sqrt(a) * s / q + 1) / (s**2 + np.sqrt(a) * s / q + a)
+        elif kind == "Hi-pass":
+            h *= s**2 / (s**2 + s / q + 1)
         else:
-            subprocess.run([sys.executable, *argv], check=True, capture_output=True, text=True)
-        preset_path, = (root / "output").glob("*.json")
-        config = json.loads(preset_path.read_text())["output"]
-        name = config["convolver#0"]["kernel-name"]
-        self.assertEqual(name, preset_path.stem)
-        rate, impulse = wavfile.read(root / "irs" / (name + ".irs"))
-        self.assertEqual(impulse.shape[1], 4)
-        self.assertTrue(np.isfinite(impulse).all())
-        return rate, impulse, config
+            raise ValueError(f"unsupported filter type {kind}")
+    return h
 
-    def test_portable_bass_and_galaxy_center(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            _, master, master_cfg = self.build(root / "master", "--galaxy-s26-plus")
-            _, portable, cfg = self.build(root / "portable", "--universal")
-            _, laptop, _ = self.build(root / "laptop", "--speakers", "laptop")
-        self.assertEqual(master_cfg["plugins_order"], cfg["plugins_order"])
-        for plugin in master_cfg["plugins_order"]:
-            if plugin != "convolver#0":
-                self.assertEqual(master_cfg[plugin], cfg[plugin])
-        self.assertEqual(master_cfg["convolver#0"]["input-gain"], cfg["convolver#0"]["input-gain"])
-        # Two seconds of FFT bins give a common 0.5 Hz grid. Compare the actual
-        # mid and side outputs after serialization, including the center-only EQ.
-        def responses(kernel):
-            h = np.fft.rfft(kernel.astype(float), 2 * blend.FS, axis=0)
-            return h[:, :2] + h[:, 2:], h[:, :2] - h[:, 2:]
 
-        ref_mid, ref_side = responses(master)
-        mid, side = responses(portable)
-        laptop_mid, laptop_side = responses(laptop)
-        bass = slice(63, 251)  # 31.5–125 Hz
-        self.assertLess(np.abs(20 * np.log10(np.abs(mid[bass] / ref_mid[bass]))).max(), 0.01)
-        voice = slice(1100, 12601)  # 550–6300 Hz
-        for common, difference in ((mid, side), (laptop_mid, laptop_side)):
-            np.testing.assert_allclose(common[voice] / difference[voice],
-                                       ref_mid[voice] / ref_side[voice], atol=3e-6)
-        self.assertLess(np.abs(laptop_mid[110] / mid[110]).max(), 0.1)
-        self.assertGreater(np.abs(laptop_mid[250]).min(), 1.0)
+class TightKickTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
 
-    def test_rate_exports_keep_gain(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            _, original, _ = self.build(root / "48k", "--universal")
-            reference = np.fft.rfft(original.astype(float), 2 * blend.FS, axis=0)
-            for rate in (44100, 96000):
-                with self.subTest(rate=rate):
-                    actual_rate, ir, _ = self.build(root / str(rate), "--universal", "--ir-rate", str(rate))
-                    self.assertEqual(actual_rate, rate)
-                    response = np.fft.rfft(ir.astype(float), 2 * rate, axis=0)
-                    np.testing.assert_allclose(response[40:40001], reference[40:40001], rtol=1e-4, atol=2e-5)
+    def generate(self, directory, *args):
+        root = self.root / directory
+        argv = [blend.__file__, *args, "--out", str(root)]
+        with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
+            blend.main()
+        path, = (root / "output").glob("*.json")
+        self.assertEqual([p for p in root.rglob("*") if p.is_file()], [path])
+        self.assertFalse((root / "irs").exists())
+        cfg = json.loads(path.read_text())["output"]
+        self.assertEqual(set(cfg), {"plugins_order", "blocklist", *cfg["plugins_order"]})
+        self.assertNotIn("convolver", json.dumps(cfg))
+        self.assertNotIn("kernel-name", json.dumps(cfg))
+        plugin_types = {plugin.partition("#")[0] for plugin in cfg["plugins_order"]}
+        self.assertTrue({"reverb", "bass_enhancer"}.isdisjoint(plugin_types), plugin_types)
+        return path.stem, cfg
 
-    def test_failed_write_restores_existing_preset(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            impulse = np.array([[1.0, 0.0, 0.0, 1.0]])
-            blend.install(root, "test", impulse, [])
-            ir = root / "irs" / "test.irs"
-            preset = root / "output" / "test.json"
-            originals = (ir.read_bytes(), preset.read_bytes())
-            replace = Path.replace
+    def tight_kick(self, directory, *args):
+        return self.generate(directory, "--tight-kick", "--compute", "cpu", *args)
 
-            def fail_preset(source, target):
-                if target == preset:
-                    raise OSError("simulated preset publication failure")
-                return replace(source, target)
+    def test_universal_tone_and_transient_headroom_at_playback_rates(self):
+        # Samples from the original Universal Tight Kick S26+ FIR, in dB before its input trim.
+        hz = np.array([20, 32, 55, 80, 125, 160, 230, 300, 500, 1000, 1250, 2330, 4200,
+                       5150, 6250, 9000, 13250, 16000, 18000, 20000])
+        target_side = [7.61, 12.66, 14.56, 12.64, 5.81, 1.11, -2.59, -1.89, -0.19, 2.80,
+                       2.42, 3.28, 2.84, 2.20, 3.45, 4.24, 2.33, 3.47, 3.80, 3.83]
+        target_mid_lift = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1.12, 1.63, 1.21, -0.43, -0.36, 0, 0, 0, 0, 0, 0]
+        for rate in (44100, 48000, 96000):
+            with self.subTest(rate=rate):
+                name, cfg = self.tight_kick(str(rate), "--universal", "--ir-rate", str(rate))
+                if rate != 48000:
+                    self.assertIn(f"{rate} Hz", name)
+                self.assertEqual(cfg["plugins_order"], ["midside_equalizer#0", "level_meter#0"])
+                eq = cfg["midside_equalizer#0"]
+                if rate == 48000:
+                    prebuilt = Path(blend.__file__).parent / "presets" / f"{name}.json"
+                    self.assertEqual(cfg, json.loads(prebuilt.read_text())["output"])
+                    self.assertEqual(eq["num-bands"], 12)
+                    for i in range(9):
+                        self.assertEqual(eq["mid"][f"band{i}"], eq["side"][f"band{i}"])
+                    for i, (frequency, gain, q) in enumerate(((1250, 1.4, 1.4), (2330, 1.15, 1.3),
+                                                              (4200, -0.8, 1.15)), start=9):
+                        band = eq["mid"][f"band{i}"]
+                        self.assertEqual((band["type"], band["frequency"], band["gain"], band["q"]),
+                                         ("Bell", frequency, gain, q))
+                        self.assertEqual(eq["side"][f"band{i}"]["type"], "Off")
+                mid = eq_response(eq, "mid", hz, rate)
+                side = eq_response(eq, "side", hz, rate)
+                np.testing.assert_allclose(20 * np.log10(abs(side)), target_side, atol=1.0)
+                np.testing.assert_allclose(20 * np.log10(abs(mid / side)), target_mid_lift, atol=0.45)
+                # Recover a full second of native IIR response. Each input may take either
+                # polarity on every sample, so sum the absolute taps for each path to one ear.
+                for playback_rate in ((rate, 192000) if rate == 48000 else (rate,)):
+                    frequencies = np.fft.rfftfreq(playback_rate, 1 / playback_rate)
+                    m = np.fft.irfft(eq_response(eq, "mid", frequencies, playback_rate))
+                    s = np.fft.irfft(eq_response(eq, "side", frequencies, playback_rate))
+                    paths = ((m + s) / 2, (m - s) / 2)
+                    bound = sum(abs(path).sum() for path in paths)
+                    # The symmetric 4x interpolator spans -10..10 source samples.
+                    # Full convolution keeps the negative-time response of each phase.
+                    taps = np.sinc(np.arange(-40, 41) / 4) * np.kaiser(81, 12)
+                    taps *= 4 / taps.sum()
+                    for phase in range(4):
+                        phase_bound = sum(abs(np.convolve(path, taps[phase::4], mode="full")).sum()
+                                          for path in paths)
+                        bound = max(bound, phase_bound)
+                    self.assertLessEqual(20 * np.log10(bound) + eq["input-gain"], -0.99)
 
-            with patch.object(Path, "replace", fail_preset), self.assertRaises(OSError):
-                blend.install(root, "test", impulse * 0.5, [])
-            self.assertEqual((ir.read_bytes(), preset.read_bytes()), originals)
+    def test_universal_limiter_options_and_level(self):
+        prefix = "Blend Tight Kick Galaxy S26+ Vocals"
+        name, default = self.tight_kick("default", "--universal")
+        named, explicit = self.tight_kick("explicit", "--hp", "none", "--no-limiter")
+        limited_name, limited = self.tight_kick("limited", "--universal", "--limiter")
+        alias_name, adjusted = self.tight_kick("level", "--hp", "None", "--level", "1", "--louder")
+        self.assertEqual(name, f"{prefix} (Universal)")
+        self.assertEqual(named, f"{prefix} (Universal, No Limiter)")
+        self.assertEqual(limited_name, f"{prefix} (Universal, Limiter)")
+        self.assertEqual(alias_name, name)
+        self.assertEqual(default, explicit)
+        self.assertNotIn("limiter#0", default)
+        self.assertIn("limiter#0", limited["plugins_order"])
+        self.assertFalse(limited["limiter#0"]["bypass"])
+        eq = default["midside_equalizer#0"]
+        expected = deepcopy(default)
+        expected["midside_equalizer#0"]["input-gain"] += 2.5
+        self.assertEqual(adjusted, expected)
+        self.assertEqual(default["plugins_order"], [p for p in limited["plugins_order"] if p != "limiter#0"])
+        self.assertEqual(limited["plugins_order"], ["midside_equalizer#0", "limiter#0", "level_meter#0"])
+        self.assertEqual(default["level_meter#0"], limited["level_meter#0"])
+        limited_eq = limited["midside_equalizer#0"]
+        self.assertGreater(limited_eq["input-gain"], eq["input-gain"])
+        self.assertEqual(limited_eq["mid"], eq["mid"])
+        self.assertEqual(limited_eq["side"], eq["side"])
+        frequencies = np.fft.rfftfreq(48000, 1 / 48000)
+        m = eq_response(limited_eq, "mid", frequencies, 48000)
+        s = eq_response(limited_eq, "side", frequencies, 48000)
+        sine_bound = np.max((abs(m + s) + abs(m - s)) / 2)
+        self.assertLessEqual(20 * np.log10(sine_bound) + limited_eq["input-gain"],
+                             limited["limiter#0"]["threshold"] + 0.01)
 
-    def test_cuda_parity_when_available(self):
-        try:
-            import cupy
-            cupy.fft.rfft(cupy.ones(64, dtype=cupy.float64)).get()
-        except (ImportError, OSError) as error:
-            self.skipTest(str(error))
-        except Exception as error:
-            if type(error).__module__.startswith(("cupy.", "cupy_backends.")):
-                self.skipTest(str(error))
-            raise
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for flag in ("--galaxy-s26-plus", "--universal"):
-                with self.subTest(flag=flag):
-                    _, cpu, cfg = self.build(root / flag / "cpu", flag)
-                    _, gpu, gpu_cfg = self.build(root / flag / "gpu", flag, compute="cuda")
-                    self.assertEqual(gpu_cfg, cfg)
-                    np.testing.assert_allclose(gpu, cpu, rtol=1e-6, atol=1e-10)
-                    if flag == "--galaxy-s26-plus":
-                        np.testing.assert_array_equal(blend.bass_lag(gpu), blend.bass_lag(cpu))
-                        # Bound both ears' output difference for any unit-peak stereo signal.
-                        path_error = np.abs(gpu.astype(float) - cpu).sum(axis=0)
-                        self.assertLess(np.max(path_error[:2] + path_error[2:]), 1e-6)
+    def test_custom_eq_and_device_targets(self):
+        eq_path = self.root / "calibration.txt"
+        eq_path.write_text("Filter 1: ON PK Fc 950 Hz Gain 5 dB Q 1.3\n")
+        _, custom = self.tight_kick("custom", "--eq", str(eq_path))
+        _, default = self.tight_kick("uncalibrated", "--universal")
+        self.assertEqual(custom["plugins_order"], default["plugins_order"])
+        hz = np.array([55., 950.])
+        for channel in ("mid", "side"):
+            ref = eq_response(default["midside_equalizer#0"], channel, hz, 48000)
+            actual = eq_response(custom["midside_equalizer#0"], channel, hz, 48000)
+            difference = 20 * np.log10(abs(actual / ref))
+            self.assertAlmostEqual(difference[1] - difference[0], 5, delta=1.25)
+        target_response = {}
+        bass_hz = np.array([55., 125.])
+        for target, flags in (("airpods", ["--galaxy-s26-plus"]), ("laptop", ["--speakers", "laptop"])):
+            with self.subTest(target=target):
+                _, cfg = self.tight_kick(target, *flags)
+                self.assertIn("limiter#0", cfg["plugins_order"])
+                self.assertEqual(cfg["multiband_compressor#1"]["band0"]["makeup"], 3.3)
+                self.assertIn("level_meter#0", cfg["plugins_order"])
+                target_response[target] = abs(eq_response(cfg["midside_equalizer#0"], "mid", bass_hz, 48000))
+        universal_bass = abs(eq_response(default["midside_equalizer#0"], "mid", bass_hz, 48000))
+        np.testing.assert_allclose(20 * np.log10(target_response["airpods"] / universal_bass), 0, atol=1)
+        self.assertLess(target_response["laptop"][0], 0.15 * universal_bass[0])
+        self.assertGreater(target_response["laptop"][1], 1)
+
+    def test_limiter_flags_require_universal_and_are_exclusive(self):
+        other = (["--binaural"], ["--tight-kick"], ["--tight-kick", "--hp", "AirPods Max"],
+                 ["--tight-kick", "--speakers", "laptop"])
+        invalid = [opts + [flag] for opts in other for flag in ("--limiter", "--no-limiter")]
+        invalid.append(["--tight-kick", "--universal", "--limiter", "--no-limiter"])
+        for args in invalid:
+            with self.subTest(args=args), redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit):
+                    self.generate("invalid", *args)
+                self.assertIn(args[-1], stderr.getvalue())
+        self.assertFalse(any(self.root.rglob("*.json")))
+
+    def test_dry_and_spatial_routes(self):
+        _, dry = self.generate("binaural", "--binaural")
+        _, laptop = self.generate("laptop-loud", "--speakers", "laptop", "--levels", "loud")
+        self.assertNotIn("crossfeed#0", dry)
+        # A measured front pair, delayed opposite-ear arrival, and a decaying room tail.
+        front = "BRIRs/R01/BRIR_R01_C1_True_Stereo.wav"
+        rears = blend.direction_paths("R01", "C1", 135)
+        harman = "Additional_Filters/FIRs_Stereo/Diffuse-Field_Target_to_Harman_Target.wav"
+        samples = np.zeros((9600, 4))
+        samples[24, [0, 3]] = 1
+        samples[48, [1, 2]] = 0.45
+        rng = np.random.default_rng(0)
+        samples[600:] += rng.normal(size=(9000, 4)) * (0.02 * np.exp(-np.arange(9000) / 1800))[:, None]
+        measured = {front: samples, rears[0]: samples[:, :2], rears[1]: samples[:, 2:],
+                    harman: np.ones((1, 1))}
+        with patch.object(blend, "index", return_value=list(measured)), \
+             patch.object(blend, "fetch", side_effect=lambda path: (48000, measured[path])):
+            _, no_room = self.generate("no-room", "--no-room", "--hp", "none")
+            _, room = self.generate("room", "--surround", "--hp", "none")
+            _, dry_atmos = self.generate("atmos", "--atmos", "--room", "R01", "--hp", "none",
+                                         "--space", "0", "--levels", "fidelity")
+        self.assertNotIn("crossfeed#0", no_room)
+        for direct in (dry, no_room, dry_atmos, laptop):
+            self.assertFalse(any(plugin.startswith("delay#") for plugin in direct["plugins_order"]))
+        self.assertTrue({"equalizer#0", "midside_equalizer#0"}.intersection(room))
+        delays = [plugin for plugin in room["plugins_order"] if plugin.startswith("delay#")]
+        self.assertGreater(len(delays), 0)
+        self.assertEqual(delays, [f"delay#{i}" for i in range(len(delays))])
+        for plugin in delays:
+            self.assertFalse(room[plugin]["bypass"])
+            self.assertGreater(room[plugin]["time-l"], 0)
+            self.assertGreater(room[plugin]["time-r"], 0)
+
+    def test_failed_write_preserves_existing_preset(self):
+        effects = [("level_meter#0", {"bypass": False})]
+        blend.write_preset(self.root, "test", effects)
+        target = self.root / "output" / "test.json"
+        original = target.read_bytes()
+        with patch.object(Path, "replace", side_effect=OSError("simulated publication failure")):
+            with self.assertRaises(OSError):
+                blend.write_preset(self.root, "test", [])
+        self.assertEqual(target.read_bytes(), original)
+        self.assertEqual(list((self.root / "output").iterdir()), [target])
+
+    def test_spatial_eq_preserves_ear_balance(self):
+        matrix = np.zeros((256, 4))
+        matrix[24, [0, 3]] = 1
+        matrix[37, [1, 2]] = 0.35
+        symmetric = dict(blend.native_filters(matrix, spatial=True))
+        self.assertIn("midside_equalizer#0", symmetric)
+        self.assertIn("crossfeed#0", symmetric)
+        self.assertNotIn("equalizer#0", symmetric)
+
+        # LL and RL reach the left ear, LR and RR the right ear.
+        asymmetric = dict(blend.native_filters(matrix * [0.8, 1.2, 0.8, 1.2], spatial=True))
+        self.assertEqual(list(asymmetric), [*symmetric, "equalizer#0"])
+        hz = np.array([80., 250., 1000., 4000., 12000.])
+        left = eq_response(asymmetric["equalizer#0"], "left", hz, 48000)
+        right = eq_response(asymmetric["equalizer#0"], "right", hz, 48000)
+        np.testing.assert_allclose(20 * np.log10(abs(right / left)), 20 * np.log10(1.2 / 0.8), atol=0.15)
+        np.testing.assert_allclose((abs(left)**2 + abs(right)**2) / 2, 1, atol=0.025)
 
 
 if __name__ == "__main__":
