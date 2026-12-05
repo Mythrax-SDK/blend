@@ -1,0 +1,680 @@
+{
+    "output": {
+        "blocklist": [],
+        "plugins_order": [
+            "midside_equalizer#0",
+            "multiband_compressor#1",
+            "limiter#0",
+            "level_meter#0"
+        ],
+        "midside_equalizer#0": {
+            "bypass": false,
+            "mode": "IIR",
+            "decramp": "Off",
+            "num-bands": 25,
+            "split-channels": true,
+            "balance": 0.0,
+            "input-gain": -18.0,
+            "output-gain": 2.833,
+            "pitch-mid": 0.0,
+            "mid": {
+                "band0": {
+                    "type": "Hi-pass",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 28.207,
+                    "gain": 0.0,
+                    "q": 0.7465
+                },
+                "band1": {
+                    "type": "Lo-shelf",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 93.205,
+                    "gain": 13.446,
+                    "q": 1.172
+                },
+                "band2": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 13280.49,
+                    "gain": -4.627,
+                    "q": 1.5953
+                },
+                "band3": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 3829.701,
+                    "gain": 7.422,
+                    "q": 3.1346
+                },
+                "band4": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 2360.33,
+                    "gain": -4.382,
+                    "q": 1.7505
+                },
+                "band5": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 7763.33,
+                    "gain": -7.281,
+                    "q": 5.1511
+                },
+                "band6": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 197.63,
+                    "gain": -3.688,
+                    "q": 2.2854
+                },
+                "band7": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 5548.042,
+                    "gain": 5.326,
+                    "q": 4.4159
+                },
+                "band8": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 66.688,
+                    "gain": -1.242,
+                    "q": 1.6672
+                },
+                "band9": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 116.082,
+                    "gain": 2.361,
+                    "q": 2.3475
+                },
+                "band10": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 979.155,
+                    "gain": 1.381,
+                    "q": 2.4291
+                },
+                "band11": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 4471.879,
+                    "gain": -2.548,
+                    "q": 8.5253
+                },
+                "band12": {
+                    "type": "Hi-shelf",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 16706.715,
+                    "gain": 0.822,
+                    "q": 1.2626
+                },
+                "band13": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 68.273,
+                    "gain": -0.38,
+                    "q": 1.7068
+                },
+                "band14": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 44.092,
+                    "gain": 0.425,
+                    "q": 1.1023
+                },
+                "band15": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 66.239,
+                    "gain": -0.367,
+                    "q": 1.656
+                },
+                "band16": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 508.406,
+                    "gain": 0.922,
+                    "q": 5.6129
+                },
+                "band17": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 1638.372,
+                    "gain": -0.892,
+                    "q": 4.5142
+                },
+                "band18": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 340.932,
+                    "gain": -0.605,
+                    "q": 7.0335
+                },
+                "band19": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 92.457,
+                    "gain": 0.211,
+                    "q": 2.3114
+                },
+                "band20": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 7009.133,
+                    "gain": -0.73,
+                    "q": 8.9866
+                },
+                "band21": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 9892.058,
+                    "gain": 0.725,
+                    "q": 8.4846
+                },
+                "band22": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 1465.976,
+                    "gain": 1.716,
+                    "q": 1.1241
+                },
+                "band23": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 4451.153,
+                    "gain": -0.727,
+                    "q": 3.2111
+                },
+                "band24": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 2417.893,
+                    "gain": 0.535,
+                    "q": 4.604
+                }
+            },
+            "pitch-side": 0.0,
+            "side": {
+                "band0": {
+                    "type": "Hi-pass",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 28.207,
+                    "gain": 0.0,
+                    "q": 0.7465
+                },
+                "band1": {
+                    "type": "Lo-shelf",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 93.205,
+                    "gain": 13.446,
+                    "q": 1.172
+                },
+                "band2": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 13280.49,
+                    "gain": -4.627,
+                    "q": 1.5953
+                },
+                "band3": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 3829.701,
+                    "gain": 7.422,
+                    "q": 3.1346
+                },
+                "band4": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 2360.33,
+                    "gain": -4.382,
+                    "q": 1.7505
+                },
+                "band5": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 7763.33,
+                    "gain": -7.281,
+                    "q": 5.1511
+                },
+                "band6": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 197.63,
+                    "gain": -3.688,
+                    "q": 2.2854
+                },
+                "band7": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 5548.042,
+                    "gain": 5.326,
+                    "q": 4.4159
+                },
+                "band8": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 66.688,
+                    "gain": -1.242,
+                    "q": 1.6672
+                },
+                "band9": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 116.082,
+                    "gain": 2.361,
+                    "q": 2.3475
+                },
+                "band10": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 979.155,
+                    "gain": 1.381,
+                    "q": 2.4291
+                },
+                "band11": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 4471.879,
+                    "gain": -2.548,
+                    "q": 8.5253
+                },
+                "band12": {
+                    "type": "Hi-shelf",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 16706.715,
+                    "gain": 0.822,
+                    "q": 1.2626
+                },
+                "band13": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 68.273,
+                    "gain": -0.38,
+                    "q": 1.7068
+                },
+                "band14": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 44.092,
+                    "gain": 0.425,
+                    "q": 1.1023
+                },
+                "band15": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 66.239,
+                    "gain": -0.367,
+                    "q": 1.656
+                },
+                "band16": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 508.406,
+                    "gain": 0.922,
+                    "q": 5.6129
+                },
+                "band17": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 1638.372,
+                    "gain": -0.892,
+                    "q": 4.5142
+                },
+                "band18": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 340.932,
+                    "gain": -0.605,
+                    "q": 7.0335
+                },
+                "band19": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 92.457,
+                    "gain": 0.211,
+                    "q": 2.3114
+                },
+                "band20": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 7009.133,
+                    "gain": -0.73,
+                    "q": 8.9866
+                },
+                "band21": {
+                    "type": "Bell",
+                    "mode": "APO (DR)",
+                    "slope": "x1",
+                    "frequency": 9892.058,
+                    "gain": 0.725,
+                    "q": 8.4846
+                },
+                "band22": {
+                    "type": "Off"
+                },
+                "band23": {
+                    "type": "Off"
+                },
+                "band24": {
+                    "type": "Off"
+                }
+            }
+        },
+        "multiband_compressor#1": {
+            "band0": {
+                "attack-threshold": -20.0,
+                "attack-time": 10.0,
+                "boost-amount": 5.999999046325684,
+                "boost-threshold": -72.0,
+                "compression-mode": "Downward",
+                "compressor-enable": true,
+                "knee": -3.0,
+                "makeup": 3.3,
+                "mute": false,
+                "ratio": 1.8,
+                "release-threshold": -80.01,
+                "release-time": 120.0,
+                "sidechain-custom-highcut-filter": true,
+                "sidechain-custom-lowcut-filter": true,
+                "sidechain-highcut-frequency": 65.0,
+                "sidechain-lookahead": 8.0,
+                "sidechain-lowcut-frequency": 20.0,
+                "sidechain-mode": "RMS",
+                "sidechain-preamp": 0.0,
+                "sidechain-reactivity": 40.0,
+                "sidechain-source": "Max",
+                "sidechain-type": "Internal",
+                "solo": false,
+                "stereo-split-source": "Left/Right"
+            },
+            "band1": {
+                "attack-threshold": -14.0,
+                "attack-time": 10.0,
+                "boost-amount": 5.999999046325684,
+                "boost-threshold": -72.0,
+                "compression-mode": "Downward",
+                "compressor-enable": false,
+                "enable-band": true,
+                "knee": -6.0,
+                "makeup": 0.0,
+                "mute": false,
+                "ratio": 2.0,
+                "release-threshold": -80.01,
+                "release-time": 150.0,
+                "sidechain-custom-highcut-filter": true,
+                "sidechain-custom-lowcut-filter": true,
+                "sidechain-highcut-frequency": 120.0,
+                "sidechain-lookahead": 8.0,
+                "sidechain-lowcut-frequency": 80.0,
+                "sidechain-mode": "RMS",
+                "sidechain-preamp": 0.0,
+                "sidechain-reactivity": 15.0,
+                "sidechain-source": "Max",
+                "sidechain-type": "Internal",
+                "solo": false,
+                "split-frequency": 65.0,
+                "stereo-split-source": "Left/Right"
+            },
+            "band2": {
+                "attack-threshold": -30.0,
+                "attack-time": 30.0,
+                "boost-amount": 5.999999046325684,
+                "boost-threshold": -72.0,
+                "compression-mode": "Upward",
+                "compressor-enable": false,
+                "enable-band": false,
+                "knee": -8.0,
+                "makeup": 1.5,
+                "mute": false,
+                "ratio": 2.5,
+                "release-threshold": -35.0,
+                "release-time": 400.0,
+                "sidechain-custom-highcut-filter": true,
+                "sidechain-custom-lowcut-filter": true,
+                "sidechain-highcut-frequency": 3500.0,
+                "sidechain-lookahead": 20.0,
+                "sidechain-lowcut-frequency": 300.0,
+                "sidechain-mode": "RMS",
+                "sidechain-preamp": 0.0,
+                "sidechain-reactivity": 80.0,
+                "sidechain-source": "Middle",
+                "sidechain-type": "Internal",
+                "solo": false,
+                "split-frequency": 120.0,
+                "stereo-split-source": "Left/Right"
+            },
+            "band3": {
+                "attack-threshold": -30.0,
+                "attack-time": 10.0,
+                "boost-amount": 5.999999046325684,
+                "boost-threshold": -72.0,
+                "compression-mode": "Downward",
+                "compressor-enable": true,
+                "enable-band": false,
+                "knee": -3.999999761581421,
+                "makeup": 0.0,
+                "mute": false,
+                "ratio": 1.100000023841858,
+                "release-threshold": -80.01,
+                "release-time": 80.0,
+                "sidechain-custom-highcut-filter": true,
+                "sidechain-custom-lowcut-filter": true,
+                "sidechain-highcut-frequency": 8000.0,
+                "sidechain-lookahead": 3.0,
+                "sidechain-lowcut-frequency": 3500.0,
+                "sidechain-mode": "RMS",
+                "sidechain-preamp": 0.0,
+                "sidechain-reactivity": 80.0,
+                "sidechain-source": "Middle",
+                "sidechain-type": "Internal",
+                "solo": false,
+                "split-frequency": 3500.0,
+                "stereo-split-source": "Left/Right"
+            },
+            "band4": {
+                "attack-threshold": -34.0,
+                "attack-time": 8.0,
+                "boost-amount": 5.999999046325684,
+                "boost-threshold": -72.0,
+                "compression-mode": "Downward",
+                "compressor-enable": true,
+                "enable-band": false,
+                "knee": -3.999999761581421,
+                "makeup": 0.0,
+                "mute": false,
+                "ratio": 1.100000023841858,
+                "release-threshold": -80.01,
+                "release-time": 60.0,
+                "sidechain-custom-highcut-filter": true,
+                "sidechain-custom-lowcut-filter": true,
+                "sidechain-highcut-frequency": 20000.0,
+                "sidechain-lookahead": 3.0,
+                "sidechain-lowcut-frequency": 8000.0,
+                "sidechain-mode": "Peak",
+                "sidechain-preamp": 0.0,
+                "sidechain-reactivity": 80.0,
+                "sidechain-source": "Middle",
+                "sidechain-type": "Internal",
+                "solo": false,
+                "split-frequency": 8000.0,
+                "stereo-split-source": "Left/Right"
+            },
+            "band5": {
+                "attack-threshold": -30.0,
+                "attack-time": 50.0,
+                "boost-amount": 5.999999046325684,
+                "boost-threshold": -72.0,
+                "compression-mode": "Downward",
+                "compressor-enable": true,
+                "enable-band": false,
+                "knee": -6.0,
+                "makeup": 0.0,
+                "mute": false,
+                "ratio": 1.0,
+                "release-threshold": -80.01,
+                "release-time": 200.0,
+                "sidechain-custom-highcut-filter": true,
+                "sidechain-custom-lowcut-filter": true,
+                "sidechain-highcut-frequency": 8000.0,
+                "sidechain-lookahead": 3.0,
+                "sidechain-lowcut-frequency": 6000.0,
+                "sidechain-mode": "RMS",
+                "sidechain-preamp": 0.0,
+                "sidechain-reactivity": 80.0,
+                "sidechain-source": "Middle",
+                "sidechain-type": "Internal",
+                "solo": false,
+                "split-frequency": 20000.0,
+                "stereo-split-source": "Left/Right"
+            },
+            "band6": {
+                "attack-threshold": -30.0,
+                "attack-time": 50.0,
+                "boost-amount": 5.999999046325684,
+                "boost-threshold": -72.0,
+                "compression-mode": "Downward",
+                "compressor-enable": true,
+                "enable-band": false,
+                "knee": -6.0,
+                "makeup": 0.0,
+                "mute": false,
+                "ratio": 1.0,
+                "release-threshold": -80.01,
+                "release-time": 200.0,
+                "sidechain-custom-highcut-filter": true,
+                "sidechain-custom-lowcut-filter": true,
+                "sidechain-highcut-frequency": 10500.0,
+                "sidechain-lookahead": 3.0,
+                "sidechain-lowcut-frequency": 8000.0,
+                "sidechain-mode": "RMS",
+                "sidechain-preamp": 0.0,
+                "sidechain-reactivity": 80.0,
+                "sidechain-source": "Middle",
+                "sidechain-type": "Internal",
+                "solo": false,
+                "split-frequency": 8000.0,
+                "stereo-split-source": "Left/Right"
+            },
+            "band7": {
+                "attack-threshold": -50.0,
+                "attack-time": 50.0,
+                "boost-amount": 5.999999046325684,
+                "boost-threshold": -72.0,
+                "compression-mode": "Downward",
+                "compressor-enable": true,
+                "enable-band": false,
+                "knee": -6.0,
+                "makeup": 0.0,
+                "mute": false,
+                "ratio": 1.0,
+                "release-threshold": -80.01,
+                "release-time": 200.0,
+                "sidechain-custom-highcut-filter": true,
+                "sidechain-custom-lowcut-filter": true,
+                "sidechain-highcut-frequency": 20000.0,
+                "sidechain-lookahead": 3.0,
+                "sidechain-lowcut-frequency": 10500.0,
+                "sidechain-mode": "RMS",
+                "sidechain-preamp": 0.0,
+                "sidechain-reactivity": 80.0,
+                "sidechain-source": "Middle",
+                "sidechain-type": "Internal",
+                "solo": false,
+                "split-frequency": 10500.0,
+                "stereo-split-source": "Left/Right"
+            },
+            "bypass": false,
+            "compressor-mode": "Modern",
+            "dry": -80.01,
+            "envelope-boost": "None",
+            "input-gain": 0.0,
+            "input-to-link": -80.01,
+            "input-to-sidechain": -80.01,
+            "link-to-input": -80.01,
+            "link-to-sidechain": -80.01,
+            "output-gain": 0.0,
+            "sidechain-to-input": -80.01,
+            "sidechain-to-link": -80.01,
+            "stereo-split": false,
+            "wet": 0.0
+        },
+        "limiter#0": {
+            "alr": false,
+            "alr-attack": 5.0,
+            "alr-knee": -3.0,
+            "alr-knee-smooth": -5.0,
+            "alr-release": 120.0,
+            "attack": 20.0,
+            "bypass": false,
+            "dithering": "None",
+            "gain-boost": false,
+            "input-gain": 0.0,
+            "input-to-link": -80.01,
+            "input-to-sidechain": -80.01,
+            "link-to-input": -80.01,
+            "link-to-sidechain": -80.01,
+            "lookahead": 20.0,
+            "mode": "Herm Wide",
+            "output-gain": 0.0,
+            "oversampling": "Full x4/24 bit",
+            "release": 20.0,
+            "sidechain-preamp": 0.0,
+            "sidechain-to-input": -80.01,
+            "sidechain-to-link": -80.01,
+            "sidechain-type": "Internal",
+            "stereo-link": 100.0,
+            "threshold": -0.5
+        },
+        "level_meter#0": {
+            "bypass": false
+        }
+    }
+}
